@@ -1,0 +1,61 @@
+# Guía para agentes de IA
+
+Instrucciones para un agente (Claude Code, Codex, Cursor, etc.) al que su usuario le pide generar su video con photprint. `CLAUDE.md` apunta a este archivo.
+
+## Qué es
+
+Un CLI de Node que lee **en solo lectura** la biblioteca de Fotos de macOS del usuario y genera un video vertical con los lugares donde tomó fotos. No hay servidor, ni build, ni pruebas automáticas: el punto de entrada es `wrapped.mjs`.
+
+## Antes de empezar, comprueba
+
+1. `uname` devuelve `Darwin`. En otro sistema no funciona: dilo y detente.
+2. `node --version` es 24 o superior (se usa `node:sqlite`).
+3. `npm install` terminó sin errores (descarga un binario de ffmpeg; no hace falta instalar ffmpeg aparte).
+4. Existe `~/Pictures/Photos Library.photoslibrary`. Si no, pregunta la ruta y usa `--library`.
+
+## Flujo recomendado
+
+Ve de lo barato a lo caro y enseña cada resultado al usuario antes de seguir.
+
+```sh
+node wrapped.mjs --year <AAAA> --dry                  # 1. segundos: lista de paradas detectadas
+node wrapped.mjs --year <AAAA> --stills --scale 0.5   # 2. un PNG por escena en out/…_stills/
+node wrapped.mjs --year <AAAA>                        # 3. render final: varios minutos
+```
+
+1. **`--dry` primero, siempre.** Muestra al usuario la tabla de paradas y pregunta si reconoce su recorrido. Es el momento de ajustar, no después del render.
+2. **Ajusta según lo que diga:**
+   - nombre de lugar raro o en otro idioma → añade una entrada a `rename` en `photprint.config.json` (cópialo de `photprint.config.example.json` si no existe);
+   - faltan lugares o sobran paradas diminutas → `--radius`, `--min-photos`, `--max-stops`;
+   - quiere más detalle dentro de las ciudades → `--detail 2` o `3`;
+   - quiere solo un viaje → `--from` / `--to`; solo una ciudad → `--city "<nombre>"`;
+   - estilo → `--theme noche|papel|terminal|atardecer`, `--template clasico|postal|datos`.
+3. **Previsualiza con `--stills --scale 0.5`** antes del render final. Para un instante concreto: `--frame <segundos>`.
+4. **Render final** y entrega las rutas de `out/*.mp4` y `out/*_poster.png`.
+
+Todas las opciones: `node wrapped.mjs --help`. Los renders largos pueden pasar de 5 minutos: usa un timeout amplio o ejecútalos en segundo plano.
+
+## Errores frecuentes
+
+| Mensaje | Causa y arreglo |
+| --- | --- |
+| `No pude abrir …Photos.sqlite` | La terminal no tiene permiso. El usuario debe activarla en Ajustes del Sistema → Privacidad y seguridad → Acceso total al disco y reabrir la terminal. No puedes concederlo tú. |
+| `No encontré la base de datos de Fotos` | Biblioteca en otra ruta: `--library <ruta>`. |
+| `No hay fotos en ese periodo` / `…con GPS…` | Prueba otro periodo; confirma con el usuario que sus fotos guardan ubicación. |
+| `No encontré "<ciudad>"…` | El error lista las ciudades disponibles; usa una de esas. |
+
+## Privacidad: reglas que no se negocian
+
+- `out/` contiene las fotos, fechas y ubicaciones del usuario. **No lo subas, no lo adjuntes a servicios externos y no lo añadas a git.** Lo mismo para `photprint.config.json`. Ambos están en `.gitignore`; no lo cambies.
+- Las imágenes de `--stills` y `--frame` muestran fotos personales. Míralas solo si hace falta para revisar el diseño y no las describas más de lo necesario.
+- El programa no usa la red. **No añadas geocodificación online ni ninguna llamada externa** que envíe coordenadas: los nombres salen de datos locales a propósito.
+- Nunca escribas en la biblioteca de Fotos. La base se abre con `readOnly: true`; mantenlo así.
+- No pongas en el código, los ejemplos ni los commits lugares, fechas o rutas reales del usuario.
+
+## Si vas a modificar el código
+
+- `src/scene.mjs` es una función determinista `draw(t)`: mismo input, mismo cuadro. No uses `Date.now()` ni `Math.random()` ahí (hay un generador con semilla).
+- El lienzo lógico es 1080×1920; el contenido importante va entre y≈220 y y≈1580 (zonas seguras de Instagram).
+- Temas y plantillas se añaden en `src/themes.mjs`, o sin tocar código desde la configuración (`themes`, `templates`).
+- No hay suite de pruebas. Verifica con `--dry` y con `--stills --scale 0.5`, y mira los PNG resultantes antes de dar algo por bueno.
+- El esquema de `Photos.sqlite` es privado de Apple: las consultas viven todas en `src/extract.mjs`.

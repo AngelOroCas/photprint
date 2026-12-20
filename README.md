@@ -43,6 +43,21 @@ npm install
 Si al correrlo ves un error de permisos, da acceso a tu terminal en
 **Ajustes del Sistema → Privacidad y seguridad → Acceso total al disco** (o "Fotos"), y vuelve a abrir la terminal.
 
+## Generarlo con un agente de IA
+
+Si usas un agente de código (Claude Code, Codex, Cursor…), abre una terminal en esta carpeta y pégale esto:
+
+```text
+Quiero generar mi video con photprint. Lee AGENTS.md y síguelo:
+1. Comprueba los requisitos e instala las dependencias.
+2. Corre el análisis en seco de <AÑO o periodo> y enséñame las paradas detectadas.
+3. Pregúntame qué nombres corregir y qué estilo y nivel de detalle quiero.
+4. Enséñame una previsualización antes del render final.
+No subas ni compartas nada de la carpeta out/: tiene mis fotos y ubicaciones.
+```
+
+[`AGENTS.md`](AGENTS.md) le explica al agente el flujo, los errores frecuentes y las reglas de privacidad.
+
 ## Uso
 
 ```sh
