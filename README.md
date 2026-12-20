@@ -33,7 +33,7 @@ No necesitas instalar ffmpeg: viene incluido vía `ffmpeg-static`.
 ## Instalación
 
 ```sh
-git clone <url-de-este-repo> photprint
+git clone https://github.com/AngelOroCas/photprint.git
 cd photprint
 npm install
 ```
