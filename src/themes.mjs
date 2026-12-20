@@ -1,0 +1,67 @@
+// Temas (color + tipografía) y plantillas (qué se muestra en el panel de cada parada).
+// Para crear uno propio: copia un bloque, cámbiale el nombre y úsalo con --theme / --template,
+// o defínelo en photprint.config.json bajo "themes" / "templates".
+
+const SERIF = (px, italic) => `${italic ? 'italic ' : ''}${px}px PPSerif, Didot, Georgia, serif`;
+const MONO_TITLE = (px) => `700 ${Math.round(px * 0.62)}px PPMono, Menlo, monospace`;
+
+export const THEMES = {
+  // el original: noche azul, ámbar y crema
+  noche: {
+    dark: true,
+    bg: [6, 7, 12], text: [243, 236, 220], accent: [255, 180, 84], hot: [255, 95, 109],
+    ocean: ['#16203a', '#080b15'], land: '#1d2743',
+    coast: 'rgba(150,178,240,0.45)', border: 'rgba(150,178,240,0.15)', grat: 'rgba(130,160,235,0.07)',
+    dots: '#8fa6dc', atmo: [96, 150, 255], limb: [3, 4, 8, 0.6], stars: true,
+    cardFrame: '#f3ecdc', title: SERIF,
+  },
+  // atlas impreso: papel, tinta y bermellón
+  papel: {
+    dark: false,
+    bg: [238, 231, 214], text: [27, 33, 56], accent: [212, 66, 40], hot: [22, 92, 158],
+    ocean: ['#e6dec8', '#d9cfb6'], land: '#f7f1e2',
+    coast: 'rgba(27,33,56,0.6)', border: 'rgba(27,33,56,0.2)', grat: 'rgba(27,33,56,0.09)',
+    dots: '#1b2138', atmo: null, limb: [120, 100, 60, 0.22], stars: false,
+    cardFrame: '#fffdf6', title: SERIF,
+  },
+  // fósforo verde: todo monoespaciado
+  terminal: {
+    dark: true,
+    bg: [2, 7, 4], text: [196, 255, 210], accent: [94, 255, 140], hot: [255, 200, 40],
+    ocean: ['#06170c', '#020804'], land: '#0a2613',
+    coast: 'rgba(94,255,140,0.65)', border: 'rgba(94,255,140,0.22)', grat: 'rgba(94,255,140,0.09)',
+    dots: '#5eff8c', atmo: [94, 255, 140], limb: [0, 4, 1, 0.6], stars: false,
+    cardFrame: '#5eff8c', title: MONO_TITLE,
+  },
+  // atardecer: ciruela, coral y oro
+  atardecer: {
+    dark: true,
+    bg: [17, 8, 22], text: [255, 237, 226], accent: [255, 128, 92], hot: [255, 214, 102],
+    ocean: ['#3d1846', '#150819'], land: '#52224f',
+    coast: 'rgba(255,176,158,0.5)', border: 'rgba(255,176,158,0.17)', grat: 'rgba(255,160,170,0.07)',
+    dots: '#ff9db0', atmo: [255, 110, 150], limb: [10, 3, 12, 0.6], stars: true,
+    cardFrame: '#ffede2', title: SERIF,
+  },
+};
+
+export const TEMPLATES = {
+  clasico: { footprint: 'box', cards: 'small' },  // huella + 3 fotos
+  postal: { footprint: 'none', cards: 'large' },  // fotos grandes, sin huella
+  datos: { footprint: 'wide', cards: 'none' },    // solo datos: huella panorámica, sin fotos
+};
+
+export function resolveTheme(name = 'noche', custom = {}) {
+  const all = { ...THEMES };
+  for (const [k, v] of Object.entries(custom)) {
+    const base = all[v.base || 'noche'];
+    all[k] = { ...base, ...v, title: v.mono ? MONO_TITLE : base.title };
+  }
+  if (!all[name]) throw new Error(`Tema "${name}" no existe. Disponibles: ${Object.keys(all).join(', ')}`);
+  return all[name];
+}
+
+export function resolveTemplate(name = 'clasico', custom = {}) {
+  const all = { ...TEMPLATES, ...custom };
+  if (!all[name]) throw new Error(`Plantilla "${name}" no existe. Disponibles: ${Object.keys(all).join(', ')}`);
+  return all[name];
+}

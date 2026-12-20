@@ -1,0 +1,11 @@
+{
+  "lang": "es",
+  "theme": "noche",
+  "template": "clasico",
+  "detail": 1,
+  "rename": {
+    "Lisbon": "Lisboa",
+    "London": "Londres",
+    "New York City": "Nueva York"
+  }
+}

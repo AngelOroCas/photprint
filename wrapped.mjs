@@ -1,0 +1,257 @@
+#!/usr/bin/env node
+// photprint — tu año en coordenadas.
+// Lee la metadata de tu biblioteca de Fotos y genera un video vertical (1080×1920) listo para Instagram.
+import { parseArgs } from 'node:util';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { extractPhotos, findHome, loadPlaceInfos, defaultLibrary } from './src/extract.mjs';
+import { buildJourney, buildSpots } from './src/stops.mjs';
+import { THEMES, TEMPLATES, resolveTheme, resolveTemplate } from './src/themes.mjs';
+import { haversine } from './src/geo.mjs';
+import { resolvePeriod, fmtRange, fmtDay } from './src/period.mjs';
+import { fmtCoord } from './src/geo.mjs';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+const HELP = `
+photprint — tu año en coordenadas
+
+  node wrapped.mjs [periodo] [opciones]
+
+Periodo (elige uno; por defecto el año en curso)
+  --year 2025               año completo
+  --month 2025-07           un mes
+  --week 2025-W30           una semana ISO
+  --from 2025-07-01 --to 2025-07-15   rango libre
+
+Enfoque
+  --city "lisboa"           solo una ciudad: el video baja a escala de barrios
+  --detail 1|2|3            nivel de detalle dentro de cada parada (1)
+                              1 = solo paradas · 2 = zoom a 3 localidades · 3 = hasta 5, también en regresos
+
+Paradas
+  --radius <km>             radio para agrupar fotos en un "lugar" (auto según el periodo)
+  --min-photos <n>          fotos mínimas para contar una parada (3)
+  --max-stops <n>           tope de paradas con radio automático (24)
+
+Estilo
+  --theme <nombre>          noche (por defecto) · papel · terminal · atardecer
+  --template <nombre>       clasico (huella + fotos) · postal (fotos grandes) · datos (sin fotos)
+
+Video
+  --duration <seg>          duración total objetivo (auto)
+  --fps <n>                 cuadros por segundo (30)
+  --scale <f>               escala de render, 0.5 = borrador rápido (1)
+  --no-photos               no mostrar fotos, solo datos
+  --title <txt>             título grande (por defecto el periodo)
+  --lang es|en              idioma de los textos (es)
+  --out <dir>               carpeta de salida (./out)
+
+Otros
+  --library <ruta>          biblioteca .photoslibrary (la de ~/Pictures)
+  --dry                     solo analiza e imprime las paradas
+  --stills                  exporta un PNG por escena en vez del video
+  --frame <seg>             exporta un solo cuadro en ese segundo
+`;
+
+const { values: args } = parseArgs({
+  options: {
+    year: { type: 'string' }, month: { type: 'string' }, week: { type: 'string' },
+    from: { type: 'string' }, to: { type: 'string' },
+    city: { type: 'string' }, detail: { type: 'string' }, theme: { type: 'string' }, template: { type: 'string' },
+    radius: { type: 'string' }, 'min-photos': { type: 'string' }, 'max-stops': { type: 'string' },
+    duration: { type: 'string' }, fps: { type: 'string' }, scale: { type: 'string' },
+    'no-photos': { type: 'boolean' }, title: { type: 'string' }, lang: { type: 'string' },
+    out: { type: 'string' }, library: { type: 'string' },
+    dry: { type: 'boolean' }, stills: { type: 'boolean' }, frame: { type: 'string' },
+    help: { type: 'boolean', short: 'h' },
+  },
+});
+if (args.help) { console.log(HELP); process.exit(0); }
+
+// configuración opcional: photprint.config.json  (ver photprint.config.example.json)
+let config = {};
+const cfgPath = path.join(ROOT, 'photprint.config.json');
+if (fs.existsSync(cfgPath)) config = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+
+const lang = args.lang || config.lang || 'es';
+const library = args.library || config.library || defaultLibrary();
+const outDir = path.resolve(args.out || config.out || path.join(ROOT, 'out'));
+const num = (v) => (v == null ? undefined : Number(v));
+const clamp3 = (d) => Math.min(3, Math.max(1, Math.round(d) || 1));
+const nf = new Intl.NumberFormat(lang === 'es' ? 'es-MX' : 'en-US');
+const dim = (s) => `\x1b[2m${s}\x1b[0m`;
+const amber = (s) => `\x1b[38;5;215m${s}\x1b[0m`;
+
+try {
+  await main();
+} catch (e) {
+  console.error(`\n✗ ${e.message}`);
+  process.exit(1);
+}
+
+async function main() {
+  const period = resolvePeriod(args, lang);
+  if (args.title) period.title = args.title;
+
+  console.log(amber(`\n◐ photprint`) + dim(`  ${period.title} · ${fmtDay(period.startDay, lang)} → ${fmtDay(period.endDay, lang)}`));
+  let photos = extractPhotos(library, period);
+  if (!photos.length) throw new Error('No hay fotos en ese periodo.');
+  const detail = clamp3(num(args.detail) ?? config.detail ?? 1);
+  const theme = resolveTheme(args.theme || config.theme || 'noche', config.themes);
+  const template = resolveTemplate(args.template || config.template || 'clasico', config.templates);
+  const lookup = (uuids) => loadPlaceInfos(library, uuids);
+  const home = config.home || findHome(library, period.endDay);
+  const journeyOpts = {
+    minPhotos: num(args['min-photos']) ?? config.minPhotos,
+    maxStops: num(args['max-stops']) ?? config.maxStops,
+    rename: config.rename, home, lookup, lang,
+  };
+
+  // --city: primero se ubican las ciudades del periodo, luego se queda solo con las fotos de una
+  let slug = period.slug;
+  if (args.city) {
+    const norm = (x) => (x || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const coarse = buildJourney(photos, { ...journeyOpts, radiusKm: 60, lookup: null });
+    const want = norm(args.city);
+    const hit = coarse.places.find((p) => norm(p.name) === want || norm(p.rawName) === want)
+      || coarse.places.find((p) => norm(p.name).includes(want) || norm(p.rawName).includes(want));
+    if (!hit) {
+      throw new Error(`No encontré "${args.city}" en ese periodo. Ciudades disponibles: ${coarse.places.map((p) => p.name).join(', ')}`);
+    }
+    photos = photos.filter((p) => p.geo && haversine(p, hit) < 60);
+    period.startDay = Math.min(...photos.map((p) => p.day));
+    period.endDay = Math.max(...photos.map((p) => p.day));
+    if (!args.title) period.title = hit.name;
+    period.subtitle = `${fmtDay(period.startDay, lang, false)} – ${fmtDay(period.endDay, lang)}`.toUpperCase();
+    slug += `_${norm(hit.name).replace(/[^a-z0-9]+/g, '-')}`;
+    console.log(dim(`  solo ${hit.name}: ${nf.format(photos.length)} fotos, ${fmtDay(period.startDay, lang)} → ${fmtDay(period.endDay, lang)}`));
+  }
+
+  const journey = buildJourney(photos, { ...journeyOpts, radiusKm: num(args.radius) ?? config.radius });
+
+  // --detail: localidades dentro de cada parada
+  for (const s of journey.stops) {
+    s.spots = [];
+    if (detail < 2) continue;
+    if (detail === 2 && (s.revisit || s.n < 30)) continue;
+    if (s.n < 20) continue;
+    s.spots = buildSpots(s, { max: detail === 2 ? 3 : s.revisit ? 3 : 5, lookup, rename: config.rename });
+  }
+  const { stops, stats } = journey;
+
+  console.log(dim(`  ${nf.format(stats.photos)} fotos · ${nf.format(stats.geotagged)} con GPS · radio ${stats.radiusKm.toFixed(1)} km\n`));
+  for (const s of stops) {
+    const hop = s.kmFromPrev ? dim(`↓ ${nf.format(Math.round(s.kmFromPrev))} km`) : '';
+    if (hop) console.log(`     ${hop}`);
+    console.log(
+      `  ${String(s.index + 1).padStart(2, '0')} ${amber((s.place.name || '¿?').slice(0, 22).padEnd(22))} ` +
+        `${(s.place.countryCode || '--')}  ${fmtRange(s.startMs, s.endMs, lang).padEnd(16)} ` +
+        `${String(s.n).padStart(5)} fotos  ${dim(fmtCoord(s, 2))}` +
+        (s.moments.length ? dim(`  ${s.moments.join(' · ')}`) : '')
+    );
+    for (const sp of s.spots) console.log(dim(`        ▸ ${(sp.name || fmtCoord(sp, 3)).padEnd(36)} ${String(sp.n).padStart(5)} fotos  ~${sp.extentKm.toFixed(1)} km`));
+  }
+  console.log(
+    `\n  ${amber(nf.format(Math.round(stats.totalKm)) + ' km')} · ${stats.countries} países · ${stats.places} lugares · ` +
+      `${stats.awayDays} días fuera de casa${journey.home ? ` (${journey.home.name})` : ''} · más lejos: ${stats.farthestPlace} (${nf.format(Math.round(stats.farthestKm))} km)\n`
+  );
+
+  fs.mkdirSync(outDir, { recursive: true });
+  if (detail > 1) slug += `_d${detail}`;
+  if ((args.theme || config.theme || 'noche') !== 'noche') slug += `_${args.theme || config.theme}`;
+  if ((args.template || config.template || 'clasico') !== 'clasico') slug += `_${args.template || config.template}`;
+  const base = path.join(outDir, `wrapped_${slug}`);
+  fs.writeFileSync(
+    `${base}.json`,
+    JSON.stringify(
+      {
+        period, stats,
+        stops: stops.map((s) => ({
+          n: s.index + 1, place: s.place.name, country: s.place.country,
+          lat: +s.lat.toFixed(5), lon: +s.lon.toFixed(5),
+          from: new Date(s.startMs).toISOString().slice(0, 16),
+          to: new Date(s.endMs).toISOString().slice(0, 16),
+          photos: s.n, days: s.days, kmFromPrev: s.kmFromPrev ? Math.round(s.kmFromPrev) : 0,
+          revisit: s.revisit, moments: s.moments,
+          spots: s.spots.map((sp) => ({ name: sp.name, lat: +sp.lat.toFixed(5), lon: +sp.lon.toFixed(5), photos: sp.n })),
+        })),
+      },
+      null, 2
+    )
+  );
+  if (args.dry) { console.log(dim(`  datos → ${base}.json\n`)); return; }
+
+  const { createScene } = await import('./src/scene.mjs');
+  const scale = num(args.scale) ?? 1;
+  const fps = num(args.fps) ?? 30;
+  const scene = await createScene({
+    journey, period, lang, library, theme, template,
+    showPhotos: !args['no-photos'],
+    maxDuration: [80, 105, 150][detail - 1],
+    duration: num(args.duration) ?? config.duration,
+    scale,
+  });
+  const { canvas, duration, W, H } = scene;
+
+  if (args.frame != null) {
+    const t = Number(args.frame);
+    scene.draw(t);
+    const f = `${base}_t${t.toFixed(1)}.png`;
+    fs.writeFileSync(f, canvas.toBuffer('image/png'));
+    console.log(`  cuadro → ${f}\n`);
+    return;
+  }
+  if (args.stills) {
+    const dir = `${base}_stills`;
+    fs.mkdirSync(dir, { recursive: true });
+    let count = 0;
+    const shot = (t, name) => { scene.draw(t); fs.writeFileSync(path.join(dir, name), canvas.toBuffer('image/png')); count++; };
+    scene.segments.forEach((sg, i) => {
+      const id = String(i).padStart(2, '0');
+      const nSpots = sg.type === 'dwell' ? sg.stop.spots.length : 0;
+      if (nSpots) {
+        shot(sg.t0 + sg.ov * 0.85, `${id}_dwell.png`);
+        for (let j = 0; j < nSpots; j++) shot(sg.t0 + sg.ov + (j + 0.85) * sg.sd, `${id}_dwell_spot${j + 1}.png`);
+      } else {
+        shot(sg.type === 'outro' ? sg.t1 - 0.05 : sg.t0 + (sg.t1 - sg.t0) * (sg.type === 'hop' ? 0.5 : 0.8), `${id}_${sg.type}.png`);
+      }
+    });
+    console.log(`  ${count} cuadros → ${dir}\n`);
+    return;
+  }
+
+  // render cuadro a cuadro → ffmpeg (H.264, yuv420p, faststart: lo que Instagram espera)
+  const { default: ffmpegPath } = await import('ffmpeg-static');
+  const out = `${base}.mp4`;
+  const ff = spawn(ffmpegPath, [
+    '-y', '-loglevel', 'error',
+    '-f', 'rawvideo', '-pix_fmt', 'rgba', '-video_size', `${W}x${H}`, '-framerate', String(fps), '-i', 'pipe:0',
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
+    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+    '-movflags', '+faststart', '-an', out,
+  ], { stdio: ['pipe', 'inherit', 'inherit'] });
+  const done = new Promise((res, rej) => {
+    ff.on('close', (code) => (code === 0 ? res() : rej(new Error(`ffmpeg terminó con código ${code}`))));
+    ff.on('error', rej);
+  });
+  const total = Math.round(duration * fps);
+  const started = Date.now();
+  for (let f = 0; f < total; f++) {
+    scene.draw(f / fps);
+    if (!ff.stdin.write(canvas.data())) await new Promise((r) => ff.stdin.once('drain', r));
+    if (f % 15 === 0 || f === total - 1) {
+      const pct = (f + 1) / total;
+      const bar = '█'.repeat(Math.round(pct * 28)).padEnd(28, '░');
+      process.stdout.write(`\r  ${amber(bar)} ${String(Math.round(pct * 100)).padStart(3)}%  ${f + 1}/${total} cuadros`);
+    }
+  }
+  fs.writeFileSync(`${base}_poster.png`, canvas.toBuffer('image/png'));
+  ff.stdin.end();
+  await done;
+  const secs = ((Date.now() - started) / 1000).toFixed(0);
+  console.log(`\n\n  ✓ video  → ${out}  ${dim(`(${duration.toFixed(1)} s, ${W}×${H}, ${fps} fps, render en ${secs} s)`)}`);
+  console.log(`  ✓ póster → ${base}_poster.png\n`);
+}

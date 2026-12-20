@@ -1,0 +1,16 @@
+node_modules/
+out/
+.DS_Store
+
+# configuracion personal (nombres de tus lugares, coordenadas de tu casa)
+photprint.config.json
+
+# por si acaso: nunca subir bibliotecas ni medios
+*.photoslibrary
+*.mp4
+*.mov
+*.heic
+*.jpg
+*.jpeg
+*.png
+*.sqlite*

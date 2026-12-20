@@ -1,0 +1,206 @@
+# photprint
+
+**Tu año en coordenadas.** Un "wrapped" en video generado a partir de la metadata de tu biblioteca de Fotos de macOS: un globo terráqueo que salta de lugar en lugar siguiendo dónde tomaste tus fotos, con datos, mapas de tu huella y tus mejores fotos de cada parada.
+
+Corres un comando y obtienes un MP4 vertical (1080×1920, H.264, 30 fps) listo para Instagram Reels / Stories, un póster PNG y un JSON con los datos.
+
+> *English:* photprint turns the metadata of your macOS Photos library into a vertical "year wrapped" video: a globe hopping between the places you photographed, with stats, footprint maps and your best shots. Everything runs locally. Run `node wrapped.mjs --lang en --help` — on-screen video text supports `es` and `en`; the CLI and docs are in Spanish.
+
+## Qué muestra el video
+
+1. **Apertura**: el globo gira con el título del periodo y los totales.
+2. **Recorrido**: tus paradas en orden cronológico, unidas por arcos de círculo máximo. En cada una: nombre, país, fechas, coordenadas, número de fotos, una **huella** (el trazo de tus fotos, en km) y tres fotos.
+3. **Zoom por localidades** (opcional, `--detail`): dentro de cada parada entra a los barrios y puntos de interés donde estuviste.
+4. **Arriba, siempre**: histograma de fotos por día con un cursor que avanza.
+5. **Cierre**: kilómetros recorridos, vueltas al mundo, países, lugares, días de viaje y la ruta completa.
+
+## Privacidad
+
+- **Todo ocurre en tu computadora.** El programa no hace ninguna conexión de red: los mapas, la base de ciudades y las tipografías vienen en los paquetes de npm.
+- La biblioteca de Fotos se abre en **solo lectura**. No se modifica ni se copia nada de ella.
+- Los nombres de lugares salen de dos fuentes offline: una base de ciudades y la geocodificación que Fotos ya guardó en tu biblioteca. Los códigos postales y las direcciones exactas se descartan a propósito.
+- Las fotos ocultas y las de la papelera se excluyen.
+- **Lo que generas sí contiene datos personales**: el video, el póster y el JSON de `out/` muestran tus fotos, fechas y ubicaciones. Revísalos antes de publicarlos. `out/` y tu `photprint.config.json` están en `.gitignore`.
+
+## Requisitos
+
+- **macOS** con la app Fotos (la biblioteca local; si usas Fotos en iCloud, es la misma, ya sincronizada).
+- **Node.js 24 o superior** (usa el módulo integrado `node:sqlite`).
+- Fotos con ubicación: las que no tienen GPS cuentan en los totales pero no aparecen en el mapa.
+
+No necesitas instalar ffmpeg: viene incluido vía `ffmpeg-static`.
+
+## Instalación
+
+```sh
+git clone <url-de-este-repo> photprint
+cd photprint
+npm install
+```
+
+### Permiso para leer la biblioteca
+
+Si al correrlo ves un error de permisos, da acceso a tu terminal en
+**Ajustes del Sistema → Privacidad y seguridad → Acceso total al disco** (o "Fotos"), y vuelve a abrir la terminal.
+
+## Uso
+
+```sh
+node wrapped.mjs                      # el año en curso
+node wrapped.mjs --year 2025
+node wrapped.mjs --month 2025-07
+node wrapped.mjs --week 2025-W30      # semana ISO
+node wrapped.mjs --from 2025-07-01 --to 2025-07-15 --title "Verano"
+```
+
+Los archivos salen en `out/`:
+
+| Archivo | Qué es |
+| --- | --- |
+| `wrapped_<periodo>.mp4` | el video |
+| `wrapped_<periodo>_poster.png` | el último cuadro, para una publicación fija |
+| `wrapped_<periodo>.json` | paradas, localidades y estadísticas |
+
+El nombre incluye las variantes que uses (`_d2`, `_papel`, `_postal`, ciudad…), así que no se pisan entre sí.
+
+### Flujo recomendado
+
+```sh
+node wrapped.mjs --year 2025 --dry                    # 1. revisa las paradas detectadas (segundos)
+node wrapped.mjs --year 2025 --stills --scale 0.5     # 2. un PNG por escena para revisar el diseño
+node wrapped.mjs --year 2025                          # 3. render final (unos minutos)
+```
+
+## Opciones
+
+### Periodo
+
+| Opción | Ejemplo | |
+| --- | --- | --- |
+| `--year` | `2025` | año completo (por defecto, el actual) |
+| `--month` | `2025-07` | un mes |
+| `--week` | `2025-W30` | una semana ISO |
+| `--from` / `--to` | `2025-07-01` | rango libre, inclusivo |
+
+### Enfoque y detalle
+
+| Opción | |
+| --- | --- |
+| `--city "lisboa"` | Solo una ciudad del periodo. El video baja a escala de barrios y el periodo se recorta a los días que estuviste ahí. Si el nombre no coincide, te lista las ciudades disponibles. |
+| `--detail 1` | Solo paradas (por defecto). |
+| `--detail 2` | Además, zoom a hasta 3 localidades en cada parada nueva con suficientes fotos. |
+| `--detail 3` | Hasta 5 localidades, también en los regresos a un lugar. |
+
+### Estilo
+
+| `--theme` | |
+| --- | --- |
+| `noche` | azul noche, ámbar y crema (por defecto) |
+| `papel` | atlas impreso: papel, tinta y bermellón |
+| `terminal` | fósforo verde, todo monoespaciado |
+| `atardecer` | ciruela, coral y oro |
+
+| `--template` | |
+| --- | --- |
+| `clasico` | huella + 3 fotos (por defecto) |
+| `postal` | fotos grandes, sin huella |
+| `datos` | sin fotos: huella panorámica |
+
+`--no-photos` quita las fotos con cualquier plantilla.
+
+### Paradas
+
+| Opción | Por defecto | |
+| --- | --- | --- |
+| `--radius <km>` | automático | radio para agrupar fotos en un "lugar" |
+| `--min-photos <n>` | 3 | fotos mínimas para contar una parada |
+| `--max-stops <n>` | 24 | tope de paradas con radio automático |
+
+### Video y salida
+
+| Opción | Por defecto | |
+| --- | --- | --- |
+| `--duration <seg>` | automático | duración total objetivo |
+| `--fps <n>` | 30 | |
+| `--scale <f>` | 1 | `0.5` = borrador rápido a media resolución |
+| `--title <txt>` | el periodo | título grande |
+| `--lang es\|en` | `es` | idioma de los textos del video |
+| `--out <dir>` | `./out` | |
+| `--library <ruta>` | `~/Pictures/Photos Library.photoslibrary` | otra biblioteca |
+| `--dry` | | solo analiza e imprime las paradas |
+| `--stills` | | un PNG por escena en vez del video |
+| `--frame <seg>` | | un solo cuadro |
+
+## Configuración
+
+Copia el ejemplo y edítalo; las opciones de la línea de comandos tienen prioridad.
+
+```sh
+cp photprint.config.example.json photprint.config.json
+```
+
+```jsonc
+{
+  "lang": "es",
+  "theme": "noche",
+  "template": "clasico",
+  "detail": 1,
+  // corrige o traduce nombres de lugares (ciudades y localidades)
+  "rename": { "Lisbon": "Lisboa" },
+  // opcional: fija dónde es "casa" (si no, se deduce de tus últimos 12 meses de fotos)
+  "home": { "lat": 0.0, "lon": 0.0 },
+  // opcional: temas y plantillas propios
+  "themes": { "mio": { "base": "noche", "accent": [120, 220, 255], "hot": [255, 90, 160] } },
+  "templates": { "mia": { "footprint": "box", "cards": "large" } }
+}
+```
+
+Un tema propio hereda de `base` y sobreescribe lo que quieras; las claves disponibles están en [`src/themes.mjs`](src/themes.mjs) (`bg`, `text`, `accent`, `hot`, `ocean`, `land`, `coast`, …; añade `"mono": true` para títulos monoespaciados). Una plantilla combina `footprint` (`box`, `wide`, `none`) y `cards` (`small`, `large`, `none`).
+
+### Elegir qué fotos aparecen
+
+Las fotos se eligen solas con los puntajes que Fotos calcula. **Las favoritas tienen prioridad**: marca como favorita en Fotos la que quieras ver en una parada y vuelve a generar.
+
+## Cómo funciona
+
+| Archivo | Papel |
+| --- | --- |
+| [`wrapped.mjs`](wrapped.mjs) | CLI: lee opciones, orquesta y manda los cuadros a ffmpeg |
+| [`src/extract.mjs`](src/extract.mjs) | lee `Photos.sqlite`: fecha, zona horaria, GPS, puntajes, miniaturas y la jerarquía de lugares de cada foto |
+| [`src/stops.mjs`](src/stops.mjs) | agrupa fotos en lugares, arma las paradas cronológicas y sus localidades, y les pone nombre |
+| [`src/period.mjs`](src/period.mjs) | periodos y formato de fechas |
+| [`src/themes.mjs`](src/themes.mjs) | temas y plantillas |
+| [`src/scene.mjs`](src/scene.mjs) | la escena: una función determinista `draw(t)` que pinta el cuadro del segundo `t` |
+| [`src/geo.mjs`](src/geo.mjs) | geometría esférica y easing |
+
+1. **Extracción.** Una consulta de solo lectura por periodo. Las horas se manejan como "hora de pared" de donde se tomó cada foto.
+2. **Paradas.** Agrupación espacial por radio (automático: amplio para un año, de barrio para una ciudad) y luego rachas cronológicas. Las fotos sueltas (la ventanilla del avión) se descartan.
+3. **Nombres.** Ciudad más relevante y cercana según una base offline; a escala fina, el lugar más pequeño que cubre a la mayoría de las fotos según la jerarquía que guarda Fotos.
+4. **Render.** Proyección ortográfica con `d3-geo` sobre un canvas de Skia; cada cuadro se entrega crudo a ffmpeg.
+
+## Limitaciones conocidas
+
+- Solo macOS y solo la biblioteca de Fotos de Apple (no carpetas sueltas ni Google Fotos).
+- El esquema de `Photos.sqlite` no es público y puede cambiar entre versiones de macOS. Desarrollado y probado en una sola máquina.
+- A escala de calle el mapa base solo tiene línea de costa (no calles): la forma de la ciudad la dibujan tus propias fotos y los anillos de distancia dan la escala.
+- Los nombres de localidades vienen en el idioma en que Fotos los guardó; usa `rename` para ajustarlos.
+- El video no lleva audio: la música se agrega al publicar.
+- Si la biblioteca tiene "Optimizar almacenamiento", funciona igual: se usan las miniaturas locales.
+
+## Solución de problemas
+
+| Problema | Qué hacer |
+| --- | --- |
+| `No pude abrir …Photos.sqlite` | Falta el permiso de Acceso total al disco para tu terminal. |
+| `No encontré la base de datos de Fotos` | Tu biblioteca está en otra ruta: usa `--library`. |
+| `No hay fotos con GPS en ese periodo` | Las fotos de ese rango no tienen ubicación. |
+| Demasiadas o muy pocas paradas | Ajusta `--radius`, `--min-photos` o `--max-stops`. |
+| Un lugar tiene un nombre raro | Añádelo a `rename` en tu configuración. |
+| Tarda mucho | Itera con `--stills --scale 0.5`; el render final con `--detail 2` puede tomar varios minutos. |
+
+## Créditos
+
+- Mapas: [world-atlas](https://github.com/topojson/world-atlas) (Natural Earth, dominio público).
+- Ciudades: [all-the-cities](https://github.com/zeke/all-the-cities) (datos de GeoNames, CC BY 4.0).
+- Tipografías: Instrument Serif y JetBrains Mono (SIL Open Font License), vía Fontsource.
+- Render: [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas), [d3-geo](https://github.com/d3/d3-geo), [ffmpeg-static](https://github.com/eugeneware/ffmpeg-static).
