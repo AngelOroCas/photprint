@@ -219,3 +219,7 @@ Las fotos se eligen solas con los puntajes que Fotos calcula. **Las favoritas ti
 - Ciudades: [all-the-cities](https://github.com/zeke/all-the-cities) (datos de GeoNames, CC BY 4.0).
 - Tipografías: Instrument Serif y JetBrains Mono (SIL Open Font License), vía Fontsource.
 - Render: [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas), [d3-geo](https://github.com/d3/d3-geo), [ffmpeg-static](https://github.com/eugeneware/ffmpeg-static).
+
+## Licencia
+
+[MIT](LICENSE) © AngelOroCas. Los datos y tipografías de terceros conservan sus propias licencias (ver Créditos).
