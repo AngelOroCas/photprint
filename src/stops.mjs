@@ -46,8 +46,41 @@ function spatialAssign(geo, radiusKm) {
   return assign;
 }
 
+// Un radio amplio puede fundir dos ciudades grandes vecinas en un solo "lugar".
+// Si dentro de un lugar hay dos núcleos con muchas fotos, a más de 30 km entre sí y
+// pegados a metrópolis distintas, se separan. Lo pequeño (escalas, salidas cortas) no se toca.
+function splitMetros(geo, assign, radiusKm) {
+  const byPlace = new Map();
+  assign.forEach((pl, i) => { if (!byPlace.has(pl)) byPlace.set(pl, []); byPlace.get(pl).push(i); });
+  let nextId = Math.max(...assign) + 1;
+  for (const idx of byPlace.values()) {
+    if (idx.length < 80) continue;
+    const photos = idx.map((i) => geo[i]);
+    const sub = spatialAssign(photos, radiusKm / 3);
+    const groups = new Map();
+    sub.forEach((g, j) => { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(photos[j]); });
+    const minN = Math.max(40, photos.length * 0.05);
+    const cores = [];
+    for (const g of [...groups.values()].sort((a, b) => b.length - a.length)) {
+      if (g.length < minN) break;
+      const center = centroid(g);
+      const metro = metroFor(center);
+      if (!metro) continue;
+      if (cores.every((c) => c.metro !== metro && haversine(c, center) >= 30)) cores.push({ ...center, metro });
+    }
+    if (cores.length < 2) continue;
+    const ids = cores.map(() => nextId++);
+    for (const i of idx) {
+      let best = 0, bestD = Infinity;
+      cores.forEach((c, k) => { const d = haversine(geo[i], c); if (d < bestD) { bestD = d; best = k; } });
+      assign[i] = ids[best];
+    }
+  }
+}
+
 function cluster(geo, radiusKm, minPhotos) {
   const assign = spatialAssign(geo, radiusKm);
+  if (radiusKm >= 30) splitMetros(geo, assign, radiusKm);
   // visitas = rachas; las rachas diminutas (fotos sueltas, ventanilla del avión) se descartan
   let runs = [];
   for (let i = 0; i < geo.length; i++) {
@@ -91,6 +124,19 @@ function loadCities() {
 
 // Geocodificación inversa 100% offline: la ciudad "más importante y cercana".
 // Los títulos de los Momentos de Fotos sirven de desempate (dos ciudades grandes vecinas).
+// La metrópoli (≥300 mil hab.) que domina un punto, o null si no hay ninguna a 25 km.
+function metroFor(center) {
+  let best = null, bestScore = -1;
+  for (const c of loadCities()) {
+    if (c.pop < 300000 || Math.abs(c.lat - center.lat) > 0.4) continue;
+    const d = haversine(center, c);
+    if (d > 25) continue;
+    const score = c.pop / (1 + (d / 25) ** 3);
+    if (score > bestScore) { bestScore = score; best = c; }
+  }
+  return best ? best.name : null;
+}
+
 function nameFor(center, hints = new Map()) {
   // 1) ¿hay una metrópoli cerca? gana la más grande/cercana (así un municipio conurbado toma el nombre de su ciudad)
   // 2) si no, la localidad más relevante pegada al centro (pueblos y ciudades pequeñas)
