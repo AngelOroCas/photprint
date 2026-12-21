@@ -29,6 +29,7 @@ node wrapped.mjs --year <AAAA>                        # 3. render final: varios 
    - faltan lugares o sobran paradas diminutas → `--radius`, `--min-photos`, `--max-stops`;
    - quiere más detalle dentro de las ciudades → `--detail 2` o `3`;
    - quiere solo un viaje → `--from` / `--to`; solo una ciudad → `--city "<nombre>"`;
+   - no quiere fotos donde no sale él/ella → `--me "<su nombre en Fotos → Personas>"` (o `"me"` en la configuración). Si el nombre no existe, el error lista los disponibles;
    - estilo → `--theme noche|papel|terminal|atardecer`, `--template clasico|postal|datos`.
 3. **Previsualiza con `--stills --scale 0.5`** antes del render final. Para un instante concreto: `--frame <segundos>`.
 4. **Render final** y entrega las rutas de `out/*.mp4` y `out/*_poster.png`.
@@ -49,6 +50,7 @@ Todas las opciones: `node wrapped.mjs --help`. Los renders largos pueden pasar d
 - `out/` contiene las fotos, fechas y ubicaciones del usuario. **No lo subas, no lo adjuntes a servicios externos y no lo añadas a git.** Lo mismo para `photprint.config.json`. Ambos están en `.gitignore`; no lo cambies.
 - Las imágenes de `--stills` y `--frame` muestran fotos personales. Míralas solo si hace falta para revisar el diseño y no las describas más de lo necesario.
 - El programa no usa la red. **No añadas geocodificación online ni ninguna llamada externa** que envíe coordenadas: los nombres salen de datos locales a propósito.
+- Los nombres de personas de la biblioteca son datos de terceros: úsalos solo para `--me`, no los listes ni los guardes en archivos versionados.
 - Nunca escribas en la biblioteca de Fotos. La base se abre con `readOnly: true`; mantenlo así.
 - No pongas en el código, los ejemplos ni los commits lugares, fechas o rutas reales del usuario.
 

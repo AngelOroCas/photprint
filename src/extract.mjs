@@ -142,6 +142,51 @@ function decodePlaceInfos(buf) {
   }
 }
 
+// Caras: marca en cada foto si hay personas en primer plano y si entre ellas está "yo".
+// Usa el reconocimiento de personas que Fotos ya hizo (álbum Personas). `meName` es el
+// nombre con el que el usuario se etiquetó ahí. Una cara cuenta como "en primer plano"
+// si ocupa al menos ~5% de la imagen: así la gente de fondo en una calle no cuenta.
+const MIN_FACE = 0.05;
+export function tagFaces(library, photos, meName) {
+  const db = new DatabaseSync(path.join(library, 'database', 'Photos.sqlite'), { readOnly: true });
+  const norm = (x) => (x || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+  const named = db.prepare("SELECT Z_PK pk, ZFULLNAME fname, ZDISPLAYNAME disp FROM ZPERSON WHERE COALESCE(ZFULLNAME, '') <> '' OR COALESCE(ZDISPLAYNAME, '') <> ''").all();
+  const want = norm(meName);
+  let mine = named.filter((r) => norm(r.fname) === want || norm(r.disp) === want);
+  if (!mine.length) mine = named.filter((r) => norm(r.fname).includes(want) || norm(r.disp).includes(want));
+  if (!mine.length) {
+    db.close();
+    const names = [...new Set(named.map((r) => r.disp || r.fname))].sort().join(', ');
+    throw new Error(`No hay ninguna persona llamada "${meName}" en tu biblioteca de Fotos. Nombres disponibles: ${names || '(ninguno: nombra a alguien en Fotos → Personas)'}`);
+  }
+  const mePks = new Set(mine.map((r) => r.pk));
+  const byUuid = new Map(photos.map((p) => [p.uuid, p]));
+  const uuids = [...byUuid.keys()];
+  for (let i = 0; i < uuids.length; i += 400) {
+    const chunk = uuids.slice(i, i + 400);
+    const rows = db
+      .prepare(
+        `SELECT a.ZUUID uuid, f.ZPERSONFORFACE person, f.ZSIZE size
+           FROM ZDETECTEDFACE f JOIN ZASSET a ON a.Z_PK = f.ZASSETFORFACE
+          WHERE f.ZSIZE > 0 AND COALESCE(f.ZHIDDEN, 0) = 0 AND a.ZUUID IN (${chunk.map(() => '?').join(',')})`
+      )
+      .all(...chunk);
+    for (const r of rows) {
+      const p = byUuid.get(r.uuid);
+      if (mePks.has(r.person)) p.me = true;
+      if (r.size >= MIN_FACE) p.people = true;
+    }
+  }
+  db.close();
+  let blocked = 0, withMe = 0;
+  for (const p of photos) {
+    if (p.me) withMe++;
+    // con gente en primer plano pero sin "yo": no se usa como foto del video
+    if (p.people && !p.me) { p.skipCard = true; blocked++; }
+  }
+  return { name: mine[0].disp || mine[0].fname, withMe, blocked };
+}
+
 // Miniatura JPEG que Fotos ya generó (evita decodificar HEIC / bajar originales de iCloud).
 const dirCache = new Map();
 function listDir(dir) {

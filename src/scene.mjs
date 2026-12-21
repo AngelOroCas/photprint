@@ -100,7 +100,7 @@ function landDots(land, n = 30000) {
 
 // La mejor foto (según los puntajes de Fotos) de un grupo.
 async function bestCard(photos, library, used) {
-  const ranked = photos.filter((p) => !p.video && !p.shot && !used.has(p.uuid)).sort((a, b) => b.score - a.score).slice(0, 8);
+  const ranked = photos.filter((p) => !p.video && !p.shot && !p.skipCard && !used.has(p.uuid)).sort((a, b) => b.score - a.score).slice(0, 8);
   for (const p of ranked) {
     const file = findDerivative(library, p.uuid);
     if (!file) continue;

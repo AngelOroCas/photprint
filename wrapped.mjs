@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { extractPhotos, findHome, loadPlaceInfos, defaultLibrary } from './src/extract.mjs';
+import { extractPhotos, findHome, loadPlaceInfos, tagFaces, defaultLibrary } from './src/extract.mjs';
 import { buildJourney, buildSpots } from './src/stops.mjs';
 import { THEMES, TEMPLATES, resolveTheme, resolveTemplate } from './src/themes.mjs';
 import { haversine } from './src/geo.mjs';
@@ -45,6 +45,7 @@ Video
   --fps <n>                 cuadros por segundo (30)
   --scale <f>               escala de render, 0.5 = borrador rápido (1)
   --no-photos               no mostrar fotos, solo datos
+  --me <nombre>             tu nombre en Fotos → Personas: si una foto tiene gente, solo se usa si sales tú
   --title <txt>             título grande (por defecto el periodo)
   --lang es|en              idioma de los textos (es)
   --out <dir>               carpeta de salida (./out)
@@ -63,7 +64,7 @@ const { values: args } = parseArgs({
     city: { type: 'string' }, detail: { type: 'string' }, theme: { type: 'string' }, template: { type: 'string' },
     radius: { type: 'string' }, 'min-photos': { type: 'string' }, 'max-stops': { type: 'string' },
     duration: { type: 'string' }, fps: { type: 'string' }, scale: { type: 'string' },
-    'no-photos': { type: 'boolean' }, title: { type: 'string' }, lang: { type: 'string' },
+    'no-photos': { type: 'boolean' }, me: { type: 'string' }, title: { type: 'string' }, lang: { type: 'string' },
     out: { type: 'string' }, library: { type: 'string' },
     dry: { type: 'boolean' }, stills: { type: 'boolean' }, frame: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
@@ -99,6 +100,11 @@ async function main() {
   console.log(amber(`\n◐ photprint`) + dim(`  ${period.title} · ${fmtDay(period.startDay, lang)} → ${fmtDay(period.endDay, lang)}`));
   let photos = extractPhotos(library, period);
   if (!photos.length) throw new Error('No hay fotos en ese periodo.');
+  const me = args.me || config.me;
+  if (me) {
+    const f = tagFaces(library, photos, me);
+    console.log(dim(`  fotos del video: con gente solo si sale ${f.name} (${nf.format(f.withMe)} fotos contigo · ${nf.format(f.blocked)} descartadas)`));
+  }
   const detail = clamp3(num(args.detail) ?? config.detail ?? 1);
   const theme = resolveTheme(args.theme || config.theme || 'noche', config.themes);
   const template = resolveTemplate(args.template || config.template || 'clasico', config.templates);

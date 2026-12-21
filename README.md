@@ -123,6 +123,14 @@ node wrapped.mjs --year 2025                          # 3. render final (unos mi
 
 `--no-photos` quita las fotos con cualquier plantilla.
 
+### Que en las fotos con gente salgas tú
+
+```sh
+node wrapped.mjs --year 2025 --me "Ana"
+```
+
+Con `--me` (o `"me"` en la configuración), una foto con personas en primer plano solo se usa si entre ellas estás tú; los paisajes y las fotos sin gente siguen entrando. El nombre es el que te pusiste en **Fotos → Personas**. Se apoya en el reconocimiento que Fotos ya hizo en tu Mac: el programa no analiza caras. La gente pequeña al fondo (caras de menos de ~5% de la imagen) no cuenta como "foto con personas".
+
 ### Paradas
 
 | Opción | Por defecto | |
@@ -160,6 +168,8 @@ cp photprint.config.example.json photprint.config.json
   "theme": "noche",
   "template": "clasico",
   "detail": 1,
+  // tu nombre en Fotos → Personas: las fotos con gente solo se usan si sales tú
+  "me": "Ana",
   // corrige o traduce nombres de lugares (ciudades y localidades)
   "rename": { "Lisbon": "Lisboa" },
   // opcional: fija dónde es "casa" (si no, se deduce de tus últimos 12 meses de fotos)
@@ -174,7 +184,7 @@ Un tema propio hereda de `base` y sobreescribe lo que quieras; las claves dispon
 
 ### Elegir qué fotos aparecen
 
-Las fotos se eligen solas con los puntajes que Fotos calcula. **Las favoritas tienen prioridad**: marca como favorita en Fotos la que quieras ver en una parada y vuelve a generar.
+Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curación; miden factura técnica, no significado). **Las favoritas tienen prioridad**: marca como favorita en Fotos la que quieras ver en una parada y vuelve a generar.
 
 ## Cómo funciona
 
@@ -210,6 +220,7 @@ Las fotos se eligen solas con los puntajes que Fotos calcula. **Las favoritas ti
 | `No encontré la base de datos de Fotos` | Tu biblioteca está en otra ruta: usa `--library`. |
 | `No hay fotos con GPS en ese periodo` | Las fotos de ese rango no tienen ubicación. |
 | Demasiadas o muy pocas paradas | Ajusta `--radius`, `--min-photos` o `--max-stops`. |
+| Sale una foto donde no estás tú | Usa `--me "<tu nombre en Fotos>"`; si aun así aparece, esa cara no está asignada a nadie en Fotos → Personas. |
 | Un lugar tiene un nombre raro | Añádelo a `rename` en tu configuración. |
 | Tarda mucho | Itera con `--stills --scale 0.5`; el render final con `--detail 2` puede tomar varios minutos. |
 
