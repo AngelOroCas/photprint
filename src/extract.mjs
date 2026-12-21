@@ -175,6 +175,7 @@ export function tagFaces(library, photos, meName) {
       const p = byUuid.get(r.uuid);
       if (mePks.has(r.person)) p.me = true;
       if (r.size >= MIN_FACE) p.people = true;
+      if (r.size >= 0.03) p.faces = (p.faces || 0) + 1; // para distinguir parejas de grupos
     }
   }
   db.close();

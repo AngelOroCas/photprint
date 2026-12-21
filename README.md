@@ -195,6 +195,27 @@ cp photprint.config.example.json photprint.config.json
 
 Un tema propio hereda de `base` y sobreescribe lo que quieras; las claves disponibles están en [`src/themes.mjs`](src/themes.mjs) (`bg`, `text`, `accent`, `hot`, `ocean`, `land`, `coast`, …; añade `"mono": true` para títulos monoespaciados). Una plantilla combina `footprint` (`box`, `wide`, `none`) y `cards` (`small`, `large`, `none`).
 
+### Reglas por parada
+
+Para afinar las fotos de una parada concreta sin afectar al resto, añade `stopRules` a tu configuración (requiere `"me"`):
+
+```jsonc
+"stopRules": [
+  // en la parada de Lisboa que incluye ese día: nada de fotos en pareja, mejor las grupales
+  { "place": "Lisboa", "on": "2025-07-04", "avoidPairs": true, "preferGroups": true }
+]
+```
+
+| Clave | |
+| --- | --- |
+| `place` | nombre de la parada tal como sale en `--dry` (opcional) |
+| `on` | un día dentro de esa visita, `AAAA-MM-DD` (opcional; distingue visitas repetidas al mismo lugar) |
+| `avoidPairs` | descarta las fotos con exactamente dos personas |
+| `preferGroups` | da prioridad a las fotos con tres o más personas en las que sales tú |
+| `preferSolo` | da prioridad a las fotos en las que sales solo tú |
+
+Las fotos preferidas se toman de momentos distintos (al menos 10 minutos entre sí) para no repetir la misma escena.
+
 ### Elegir qué fotos aparecen
 
 Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curación; miden factura técnica, no significado). **Las favoritas tienen prioridad**: marca como favorita en Fotos la que quieras ver en una parada y vuelve a generar.

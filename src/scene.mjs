@@ -99,8 +99,10 @@ function landDots(land, n = 30000) {
 }
 
 // La mejor foto (según los puntajes de Fotos) de un grupo.
-async function bestCard(photos, library, used) {
-  const ranked = photos.filter((p) => !p.video && !p.shot && !p.skipCard && !used.has(p.uuid)).sort((a, b) => b.score - a.score).slice(0, 8);
+async function bestCard(photos, library, used, apartMs = 0) {
+  // apartMs: separación mínima respecto a fotos ya elegidas, para no repetir la misma escena
+  const far = (p) => !apartMs || [...used.values()].every((t) => Math.abs(t - p.localMs) > apartMs);
+  const ranked = photos.filter((p) => !p.video && !p.shot && !p.skipCard && !used.has(p.uuid) && far(p)).sort((a, b) => b.score + (b.cardBoost || 0) - (a.score + (a.cardBoost || 0))).slice(0, 8);
   for (const p of ranked) {
     const file = findDerivative(library, p.uuid);
     if (!file) continue;
@@ -110,7 +112,7 @@ async function bestCard(photos, library, used) {
       const sc = Math.min(1, 640 / Math.min(img.width, img.height));
       const cv = createCanvas(Math.round(img.width * sc), Math.round(img.height * sc));
       cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-      used.add(p.uuid);
+      used.set(p.uuid, p.localMs);
       return cv;
     } catch {}
   }
@@ -119,11 +121,17 @@ async function bestCard(photos, library, used) {
 
 async function pickCards(stops, library) {
   for (const s of stops) {
-    const used = new Set();
+    const used = new Map();
     s.cards = [];
     if (s.spots.length) {
       // con zoom por localidades: una foto por localidad
       for (const sp of s.spots) s.cards.push(await bestCard(sp.photos, library, used));
+    } else if (s.cardsByPreference) {
+      // parada con regla de preferencia: las mejores según la regla, de momentos distintos
+      for (let j = 0; j < 3; j++) {
+        const c = (await bestCard(s.photos.filter((p) => p.cardBoost), library, used, 10 * 60e3)) || (await bestCard(s.photos, library, used, 10 * 60e3));
+        if (c) s.cards.push(c);
+      }
     } else {
       // sin él: principio, mitad y final de la visita
       const k = Math.min(3, s.photos.length);

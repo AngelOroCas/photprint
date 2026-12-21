@@ -140,6 +140,29 @@ async function main() {
 
   const journey = buildJourney(photos, { ...journeyOpts, radiusKm: num(args.radius) ?? config.radius });
 
+  // reglas por parada (config "stopRules"): afinan qué fotos se eligen en una parada concreta
+  // { "place": "Lisboa", "on": "2025-07-04", "avoidPairs": true, "preferGroups": true, "preferSolo": false }
+  for (const rule of config.stopRules || []) {
+    if (!me) throw new Error('"stopRules" necesita que definas "me" (tu nombre en Fotos → Personas).');
+    const norm = (x) => (x || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const day = rule.on ? Math.floor(Date.parse(`${rule.on}T00:00:00Z`) / 864e5) : null;
+    const hits = journey.stops.filter((s) =>
+      (!rule.place || norm(s.place.name) === norm(rule.place)) &&
+      (day == null || (Math.floor(s.startMs / 864e5) <= day && day <= Math.floor(s.endMs / 864e5))));
+    for (const s of hits) {
+      if (rule.preferGroups || rule.preferSolo) s.cardsByPreference = true;
+      let pairs = 0, groups = 0;
+      for (const p of s.photos) {
+        const n = p.faces || 0;
+        if (rule.avoidPairs && n === 2) { p.skipCard = true; pairs++; }
+        if (rule.preferGroups && n >= 3 && p.me) { p.cardBoost = 3; groups++; }
+        if (rule.preferSolo && n === 1 && p.me) p.cardBoost = 3;
+      }
+      console.log(dim(`  regla en ${s.place.name} (${fmtRange(s.startMs, s.endMs, lang)}): ${pairs} fotos en pareja descartadas · ${groups} grupales con preferencia`));
+    }
+    if (!hits.length) console.log(dim(`  regla sin coincidencias: ${JSON.stringify(rule)}`));
+  }
+
   // --detail: localidades dentro de cada parada
   for (const s of journey.stops) {
     s.spots = [];
