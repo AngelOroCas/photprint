@@ -14,6 +14,7 @@ import { resolvePeriod, fmtRange, fmtDay } from './src/period.mjs';
 import { fmtCoord } from './src/geo.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_CREDIT = 'github.com/AngelOroCas/photprint';
 
 const HELP = `
 photprint — tu año en coordenadas
@@ -47,6 +48,7 @@ Video
   --no-photos               no mostrar fotos, solo datos
   --me <nombre>             tu nombre en Fotos → Personas: si una foto tiene gente, solo se usa si sales tú
   --title <txt>             título grande (por defecto el periodo)
+  --credit <txt>            marca de agua del cierre (por defecto el repo del proyecto; "" la quita)
   --lang es|en              idioma de los textos (es)
   --out <dir>               carpeta de salida (./out)
 
@@ -61,7 +63,7 @@ const { values: args } = parseArgs({
   options: {
     year: { type: 'string' }, month: { type: 'string' }, week: { type: 'string' },
     from: { type: 'string' }, to: { type: 'string' },
-    city: { type: 'string' }, detail: { type: 'string' }, theme: { type: 'string' }, template: { type: 'string' },
+    city: { type: 'string' }, detail: { type: 'string' }, theme: { type: 'string' }, credit: { type: 'string' }, template: { type: 'string' },
     radius: { type: 'string' }, 'min-photos': { type: 'string' }, 'max-stops': { type: 'string' },
     duration: { type: 'string' }, fps: { type: 'string' }, scale: { type: 'string' },
     'no-photos': { type: 'boolean' }, me: { type: 'string' }, title: { type: 'string' }, lang: { type: 'string' },
@@ -197,6 +199,7 @@ async function main() {
     journey, period, lang, library, theme, template,
     showPhotos: !args['no-photos'],
     maxDuration: [80, 105, 150][detail - 1],
+    credit: args.credit ?? config.credit ?? DEFAULT_CREDIT,
     duration: num(args.duration) ?? config.duration,
     scale,
   });

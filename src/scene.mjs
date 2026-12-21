@@ -138,7 +138,7 @@ async function pickCards(stops, library) {
 
 export async function createScene({
   journey, period, lang = 'es', library, theme, template,
-  showPhotos = true, duration: targetDuration, maxDuration = 80, scale = 1,
+  showPhotos = true, duration: targetDuration, maxDuration = 80, scale = 1, credit = '',
 }) {
   registerFonts();
   const L = T[lang] || T.es;
@@ -780,6 +780,22 @@ export async function createScene({
     ctx.restore();
   }
 
+  // marca de agua del cierre: proyecto y autor, arriba y dentro de la zona segura
+  function creditMark(ts) {
+    if (!credit) return;
+    const a = clamp((ts - 4.4) / 0.8);
+    if (a <= 0) return;
+    const [l1, l2] = credit.includes('/') ? [credit.split('/').pop().toUpperCase(), credit] : [credit.toUpperCase(), ''];
+    ctx.save(); ctx.globalAlpha = a;
+    ctx.translate(0, (1 - easeOut(a)) * -10);
+    const w1 = measure(l1, MONO(24, 700), 8);
+    ctx.beginPath(); ctx.arc(W / 2 - w1 / 2 - 22, 196, 8, Math.PI / 2, -Math.PI / 2); ctx.fillStyle = acc(1); ctx.fill();
+    ctx.beginPath(); ctx.arc(W / 2 - w1 / 2 - 22, 196, 8, 0, 7); ctx.strokeStyle = acc(1); ctx.lineWidth = 2; ctx.stroke();
+    text(l1, W / 2 + 8, 205, { font: MONO(24, 700), color: acc(1), align: 'center', ls: 8 });
+    if (l2) text(l2, W / 2, 242, { font: MONO(20), color: ink(0.75), align: 'center', ls: 1 });
+    ctx.restore();
+  }
+
   function draw(time) {
     const t = clamp(time, 0, duration - 1e-4);
     const cam = camera(t);
@@ -818,6 +834,7 @@ export async function createScene({
     } else {
       dwellPanel(last, 1 - clamp(ts / 0.4), 0, true);
       outroPanel(ts);
+      creditMark(ts);
     }
     text(L.sig, W / 2, 1846, { font: MONO(14), color: ink(0.28), align: 'center', ls: 3 });
   }

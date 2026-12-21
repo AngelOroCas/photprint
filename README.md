@@ -157,6 +157,7 @@ Con `--me` (o `"me"` en la configuración), una foto con personas en primer plan
 | `--fps <n>` | 30 | |
 | `--scale <f>` | 1 | `0.5` = borrador rápido a media resolución |
 | `--title <txt>` | el periodo | título grande |
+| `--credit <txt>` | `github.com/AngelOroCas/photprint` | marca de agua que aparece en el cierre; `--credit ""` la quita |
 | `--lang es\|en` | `es` | idioma de los textos del video |
 | `--out <dir>` | `./out` | |
 | `--library <ruta>` | `~/Pictures/Photos Library.photoslibrary` | otra biblioteca |
@@ -178,6 +179,8 @@ cp photprint.config.example.json photprint.config.json
   "theme": "noche",
   "template": "clasico",
   "detail": 1,
+  // marca de agua del cierre ("" para quitarla)
+  "credit": "github.com/AngelOroCas/photprint",
   // tu nombre en Fotos → Personas: las fotos con gente solo se usan si sales tú
   "me": "Ana",
   // corrige o traduce nombres de lugares (ciudades y localidades)
