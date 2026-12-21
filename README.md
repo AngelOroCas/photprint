@@ -117,7 +117,7 @@ node wrapped.mjs --year 2025                          # 3. render final (unos mi
 | `--theme` | |
 | --- | --- |
 | `noche` | azul noche, ámbar y crema (por defecto) |
-| `papel` | atlas impreso: papel, tinta y bermellón |
+| `papel` | atlas impreso: papel, tinta, bermellón y mar azul |
 | `terminal` | fósforo verde, todo monoespaciado |
 | `atardecer` | ciruela, coral y oro |
 

@@ -15,13 +15,13 @@ export const THEMES = {
     dots: '#8fa6dc', atmo: [96, 150, 255], limb: [3, 4, 8, 0.6], stars: true,
     cardFrame: '#f3ecdc', title: SERIF,
   },
-  // atlas impreso: papel, tinta y bermellón
+  // atlas impreso: papel, tinta, bermellón y mar azul
   papel: {
     dark: false,
-    bg: [238, 231, 214], text: [27, 33, 56], accent: [212, 66, 40], hot: [22, 92, 158],
-    ocean: ['#e6dec8', '#d9cfb6'], land: '#f7f1e2',
-    coast: 'rgba(27,33,56,0.6)', border: 'rgba(27,33,56,0.2)', grat: 'rgba(27,33,56,0.09)',
-    dots: '#1b2138', atmo: null, limb: [120, 100, 60, 0.22], stars: false,
+    bg: [238, 231, 214], text: [27, 33, 56], accent: [212, 66, 40], hot: [14, 48, 104],
+    ocean: ['#c3dbe9', '#9cc0d8'], land: '#f6efdd',
+    coast: 'rgba(38,72,110,0.7)', border: 'rgba(27,33,56,0.2)', grat: 'rgba(30,70,120,0.13)',
+    dots: '#1b2138', atmo: [120, 170, 205], limb: [30, 70, 115, 0.28], stars: false,
     cardFrame: '#fffdf6', title: SERIF,
   },
   // fósforo verde: todo monoespaciado
