@@ -14,3 +14,6 @@ photprint.config.json
 *.jpeg
 *.png
 *.sqlite*
+
+# excepcion: las capturas de ejemplo del README
+!docs/**

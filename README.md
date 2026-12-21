@@ -2,6 +2,12 @@
 
 **Tu año en coordenadas.** Un "wrapped" en video generado a partir de la metadata de tu biblioteca de Fotos de macOS: un globo terráqueo que salta de lugar en lugar siguiendo dónde tomaste tus fotos, con datos, mapas de tu huella y tus mejores fotos de cada parada.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="El globo salta de Vancouver a Tokio y entra a Asakusa, Meiji Jingu y Shibuya" width="300">
+</p>
+
+![Cuatro momentos del video: un salto sobre el globo, dos paradas con zoom a una localidad y el cierre con estadísticas](docs/recorrido.jpg)
+
 Corres un comando y obtienes un MP4 vertical (1080×1920, H.264, 30 fps) listo para Instagram Reels / Stories, un póster PNG y un JSON con los datos.
 
 > *English:* photprint turns the metadata of your macOS Photos library into a vertical "year wrapped" video: a globe hopping between the places you photographed, with stats, footprint maps and your best shots. Everything runs locally. Run `node wrapped.mjs --lang en --help` — on-screen video text supports `es` and `en`; the CLI and docs are in Spanish.
@@ -130,6 +136,10 @@ node wrapped.mjs --year 2025 --me "Ana"
 ```
 
 Con `--me` (o `"me"` en la configuración), una foto con personas en primer plano solo se usa si entre ellas estás tú; los paisajes y las fotos sin gente siguen entrando. El nombre es el que te pusiste en **Fotos → Personas**. Se apoya en el reconocimiento que Fotos ya hizo en tu Mac: el programa no analiza caras. La gente pequeña al fondo (caras de menos de ~5% de la imagen) no cuenta como "foto con personas".
+
+![El mismo viaje en los cuatro temas: noche, papel, terminal con la plantilla datos y atardecer con la plantilla postal](docs/temas.jpg)
+
+*De izquierda a derecha: `noche` · `papel` · `terminal` con `--template datos` · `atardecer` con `--template postal`.*
 
 ### Paradas
 
