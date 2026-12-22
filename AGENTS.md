@@ -60,4 +60,10 @@ Todas las opciones: `node wrapped.mjs --help`. Los renders largos pueden pasar d
 - El lienzo lógico es 1080×1920; el contenido importante va entre y≈220 y y≈1580 (zonas seguras de Instagram).
 - Temas y plantillas se añaden en `src/themes.mjs`, o sin tocar código desde la configuración (`themes`, `templates`).
 - No hay suite de pruebas. Verifica con `--dry` y con `--stills --scale 0.5`, y mira los PNG resultantes antes de dar algo por bueno.
+- `--demo` corre todo con una biblioteca sintética, también en Linux (ahí instala con `npm install --force`, porque el paquete se declara solo para macOS). Úsalo para revisar cambios de diseño sin ver fotos de nadie.
+- El video abre con la portada y las escenas de datos (`statScenes` en `src/scene.mjs`) y después viene el recorrido. Un dato nuevo es una entrada más en esa lista.
+- Texto en pantalla: el secundario se pinta con `soft()`, que nunca baja de 4.5:1 contra el fondo del tema, y ninguna tipografía va por debajo de 17 px del lienzo lógico (en un teléfono el video se ve a un tercio del tamaño). Un tema nuevo tiene que cumplirlo con su acento también.
+- Todo número que salga en el video viene de la biblioteca. Si un dato no existe o no dice nada en el periodo, la escena se omite; no se rellena.
+- No uses la raya larga en textos de pantalla ni en la documentación: coma, dos puntos o paréntesis.
+- `node scripts/bench.mjs hash` imprime un hash por escena con la biblioteca de `--demo`. Si tocas el rendimiento y no el diseño, los hashes de antes y después tienen que coincidir.
 - El esquema de `Photos.sqlite` es privado de Apple: las consultas viven todas en `src/extract.mjs`.

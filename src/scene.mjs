@@ -7,7 +7,7 @@ import { feature, mesh } from 'topojson-client';
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
 import { findDerivative } from './extract.mjs';
 import {
-  R_EARTH, rad, haversine, centroid, clamp, lerp, easeInOut, easeOut, easeOutBack, mulberry32, fmtCoord,
+  R_EARTH, rad, deg, haversine, centroid, clamp, lerp, easeInOut, easeOut, easeOutBack, mulberry32, fmtCoord,
 } from './geo.mjs';
 import { fmtRange, fmtDay, monthInitial } from './period.mjs';
 
@@ -24,13 +24,17 @@ const T = {
     stop: 'PARADA', back: 'DE VUELTA', photos: 'FOTOS', days: 'DÍAS', day: 'DÍA', transit: 'EN TRÁNSITO',
     footprint: 'HUELLA', coords: 'COORDENADAS', stops: 'PARADAS', spot: 'LOCALIDAD',
     km: 'KM RECORRIDOS', laps: 'VUELTAS AL MUNDO', countries: 'PAÍSES', country: 'PAÍS', places: 'LUGARES', place: 'LUGAR',
-    away: 'DÍAS DE VIAJE', far: 'MÁS LEJOS DE CASA', busiest: 'DÍA MÁS FOTOGRAFIADO', sig: 'PHOTPRINT · DIBUJADO CON LA METADATA DE MIS FOTOS',
+    away: 'DÍAS DE VIAJE', far: 'MÁS LEJOS DE CASA', busiest: 'DÍA MÁS FOTOGRAFIADO',
+    route: 'El recorrido', withPhotos: 'DÍAS CON FOTOS', videos: 'VIDEOS', laps1: 'VUELTAS AL MUNDO', longest: 'TRAMO MÁS LARGO',
+    sig: 'PHOTPRINT · DIBUJADO CON LA METADATA DE MIS FOTOS',
   },
   en: {
     stop: 'STOP', back: 'BACK AGAIN', photos: 'PHOTOS', days: 'DAYS', day: 'DAY', transit: 'IN TRANSIT',
     footprint: 'FOOTPRINT', coords: 'COORDINATES', stops: 'STOPS', spot: 'SPOT',
     km: 'KM TRAVELED', laps: 'TIMES AROUND EARTH', countries: 'COUNTRIES', country: 'COUNTRY', places: 'PLACES', place: 'PLACE',
-    away: 'DAYS AWAY', far: 'FARTHEST FROM HOME', busiest: 'MOST PHOTOGRAPHED DAY', sig: 'PHOTPRINT · DRAWN FROM MY PHOTO METADATA',
+    away: 'DAYS AWAY', far: 'FARTHEST FROM HOME', busiest: 'MOST PHOTOGRAPHED DAY',
+    route: 'The route', withPhotos: 'DAYS WITH PHOTOS', videos: 'VIDEOS', laps1: 'TIMES AROUND EARTH', longest: 'LONGEST LEG',
+    sig: 'PHOTPRINT · DRAWN FROM MY PHOTO METADATA',
   },
 };
 
@@ -43,6 +47,74 @@ function registerFonts() {
   }
 }
 const MONO = (px, weight = 400) => `${weight} ${px}px PPMono, Menlo, monospace`;
+
+// Casquete que envuelve a una línea o anillo: centro (vector unitario) y radio angular.
+function capOf(coords) {
+  let x = 0, y = 0, z = 0;
+  const pts = coords.map(([lon, lat]) => {
+    const l = rad(lon), p = rad(lat), c = Math.cos(p);
+    const v = [c * Math.cos(l), c * Math.sin(l), Math.sin(p)];
+    x += v[0]; y += v[1]; z += v[2];
+    return v;
+  });
+  const n = Math.hypot(x, y, z) || 1;
+  const c = [x / n, y / n, z / n];
+  let min = 1;
+  for (const v of pts) min = Math.min(min, v[0] * c[0] + v[1] * c[1] + v[2] * c[2]);
+  return { c, r: Math.acos(clamp(min, -1, 1)) };
+}
+
+// De cerca solo se ve un trozo del mundo: proyectar el resto cuesta lo mismo y no pinta nada.
+// Devuelve una función que, para una cámara, da la geometría que puede tocar el encuadre.
+function culler(geom) {
+  const multi = geom.type === 'MultiPolygon' ? geom.coordinates
+    : geom.type === 'Polygon' ? [geom.coordinates]
+    : geom.type === 'MultiLineString' ? geom.coordinates : null;
+  if (!multi) return () => geom;
+  const type = geom.type === 'MultiLineString' ? 'MultiLineString' : 'MultiPolygon';
+  const caps = multi.map((part) => capOf(type === 'MultiPolygon' ? part[0] : part));
+  let key = '', last = geom;
+  return (lon, lat, viewRad) => {
+    // margen amplio y clave redondeada: mientras la cámara se mueve poco se reutiliza el mismo recorte
+    const q = Math.max(0.25, deg(viewRad) / 2);
+    const k = `${Math.round(lon / q)},${Math.round(lat / q)},${Math.ceil(deg(viewRad))}`;
+    if (k === key) return last;
+    const l = rad(lon), p = rad(lat), cp = Math.cos(p);
+    const v = [cp * Math.cos(l), cp * Math.sin(l), Math.sin(p)];
+    const reach = viewRad + rad(q) + 0.01;
+    const coordinates = multi.filter((_, i) => {
+      const { c, r } = caps[i];
+      return Math.acos(clamp(v[0] * c[0] + v[1] * c[1] + v[2] * c[2], -1, 1)) <= reach + r;
+    });
+    key = k; last = { type, coordinates };
+    return last;
+  };
+}
+
+// Recorta un anillo (lon, lat) a una caja [x0, y0, x1, y1], lado por lado (Sutherland-Hodgman).
+// Conserva el sentido de giro, que es lo que d3-geo usa para saber qué lado es tierra.
+function clipRing(ring, [x0, y0, x1, y1]) {
+  let pts = ring.slice(0, -1);
+  const sides = [
+    [(p) => p[0] >= x0, (a, b) => [x0, a[1] + ((b[1] - a[1]) * (x0 - a[0])) / (b[0] - a[0])]],
+    [(p) => p[0] <= x1, (a, b) => [x1, a[1] + ((b[1] - a[1]) * (x1 - a[0])) / (b[0] - a[0])]],
+    [(p) => p[1] >= y0, (a, b) => [a[0] + ((b[0] - a[0]) * (y0 - a[1])) / (b[1] - a[1]), y0]],
+    [(p) => p[1] <= y1, (a, b) => [a[0] + ((b[0] - a[0]) * (y1 - a[1])) / (b[1] - a[1]), y1]],
+  ];
+  for (const [inside, cut] of sides) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const ia = inside(a), ib = inside(b);
+      if (ia) out.push(a);
+      if (ia !== ib) out.push(cut(a, b));
+    }
+    pts = out;
+    if (!pts.length) return [];
+  }
+  pts.push(pts[0]);
+  return pts;
+}
 
 function loadWorld(stops = []) {
   const read = (n) => JSON.parse(fs.readFileSync(require.resolve(`world-atlas/${n}`), 'utf8'));
@@ -62,12 +134,47 @@ function loadWorld(stops = []) {
         const land = feature(t, t.objects.land);
         const geoms = land.features ? land.features.map((f) => f.geometry) : [land.geometry || land];
         const polys = geoms.flatMap((g) => (g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates]));
-        const keep = polys.filter((poly) => {
+        const boxes = polys.map((poly) => {
           let x0 = 180, x1 = -180, y0 = 90, y1 = -90;
           for (const [x, y] of poly[0]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-          return stops.some((s) => s.lon > x0 - 4 && s.lon < x1 + 4 && s.lat > y0 - 4 && s.lat < y1 + 4);
+          return [x0, y0, x1, y1];
         });
-        ultra = { land: { type: 'MultiPolygon', coordinates: keep }, borders: hi.borders };
+        const touches = (b, x0, y0, x1, y1) => b[2] > x0 && b[0] < x1 && b[3] > y0 && b[1] < y1;
+        const keep = polys.filter((_, i) => stops.some((s) => touches(boxes[i], s.lon - 4, s.lat - 4, s.lon + 4, s.lat + 4)));
+        // Un continente entero a 10m son cientos de miles de puntos por cuadro para pintar una ciudad.
+        // Por cada grupo de paradas vecinas se guarda la tierra recortada a una caja holgada alrededor;
+        // la vista de ciudad abarca unos 7° de radio, así que el borde del recorte nunca entra al encuadre.
+        const zones = [];
+        for (const s of stops) {
+          const z = zones.find((q) => s.lon > q.x0 - 6 && s.lon < q.x1 + 6 && s.lat > q.y0 - 6 && s.lat < q.y1 + 6);
+          if (z) { z.x0 = Math.min(z.x0, s.lon); z.x1 = Math.max(z.x1, s.lon); z.y0 = Math.min(z.y0, s.lat); z.y1 = Math.max(z.y1, s.lat); }
+          else zones.push({ x0: s.lon, x1: s.lon, y0: s.lat, y1: s.lat });
+        }
+        for (const z of zones) {
+          const lat = Math.max(Math.abs(z.y0), Math.abs(z.y1));
+          const mx = 11 / Math.cos(rad(lat)), my = 11;
+          const box = [z.x0 - mx, z.y0 - my, z.x1 + mx, z.y1 + my];
+          // cerca de los polos o del antimeridiano una caja en grados deja de ser una caja: ahí no se recorta
+          if (lat > 65 || box[0] < -179 || box[2] > 179) continue;
+          z.land = {
+            type: 'MultiPolygon',
+            coordinates: polys.flatMap((poly, i) => {
+              if (!touches(boxes[i], ...box)) return [];
+              const rings = poly.map((ring) => clipRing(ring, box));
+              if (rings[0].length < 4) return [];
+              return [rings.filter((r) => r.length >= 4)];
+            }),
+          };
+        }
+        const full = { type: 'MultiPolygon', coordinates: keep };
+        ultra = {
+          land: full, borders: hi.borders,
+          // la tierra recortada del grupo que contiene a la cámara; si no está dentro de ninguno, la completa
+          landAt(lon, lat) {
+            const z = zones.find((q) => q.land && lon > q.x0 - 2.5 && lon < q.x1 + 2.5 && lat > q.y0 - 2.5 && lat < q.y1 + 2.5);
+            return z ? z.land : full;
+          },
+        };
       }
       return ultra;
     },
@@ -99,7 +206,7 @@ function landDots(land, n = 30000) {
 }
 
 // La mejor foto (según los puntajes de Fotos) de un grupo.
-async function bestCard(photos, library, used, apartMs = 0) {
+async function bestCard(photos, library, used, apartMs = 0, minSide = 640) {
   // apartMs: separación mínima respecto a fotos ya elegidas, para no repetir la misma escena
   const far = (p) => !apartMs || [...used.values()].every((t) => Math.abs(t - p.localMs) > apartMs);
   const ranked = photos.filter((p) => !p.video && !p.shot && !p.skipCard && !used.has(p.uuid) && far(p)).sort((a, b) => b.score + (b.cardBoost || 0) - (a.score + (a.cardBoost || 0))).slice(0, 8);
@@ -109,9 +216,11 @@ async function bestCard(photos, library, used, apartMs = 0) {
     try {
       const img = await loadImage(file);
       // se reduce una vez para no reescalar un JPEG grande en cada cuadro
-      const sc = Math.min(1, 640 / Math.min(img.width, img.height));
+      const sc = Math.min(1, minSide / Math.min(img.width, img.height));
       const cv = createCanvas(Math.round(img.width * sc), Math.round(img.height * sc));
-      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      const cx = cv.getContext('2d');
+      cx.imageSmoothingQuality = 'high';
+      cx.drawImage(img, 0, 0, cv.width, cv.height);
       used.set(p.uuid, p.localMs);
       return cv;
     } catch {}
@@ -144,9 +253,67 @@ async function pickCards(stops, library) {
   }
 }
 
+// Fotos del arranque: el mosaico de portada y las de cada dato.
+// Pueden repetirse con las de las paradas: la portada adelanta lo que viene.
+async function pickHeroes({ stops, places, stats }, scenes, library) {
+  const HERO = 900, APART = 10 * 60e3;
+  const cover = [];
+  const used = new Map();
+  for (let round = 0; round < 4 && cover.length < 12; round++) {
+    let got = 0;
+    for (const s of stops) {
+      if (cover.length >= 12) break;
+      const c = await bestCard(s.photos, library, used, APART, HERO);
+      if (c) { cover.push(c); got++; }
+    }
+    if (!got) break;
+  }
+  const seen = new Map();
+  const take = async (photos, n) => {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const c = await bestCard(photos, library, seen, APART, HERO);
+      if (c) out.push(c);
+    }
+    return out;
+  };
+  const ofPlace = (id) => stops.filter((s) => s.place.id === id).flatMap((s) => s.photos);
+  for (const sc of scenes) {
+    if (sc.key === 'photos') sc.cards = cover.slice(0, 3).map((img) => ({ img }));
+    else if (sc.key === 'km') sc.cards = (await take(sc.hop ? sc.hop.photos : [], 1)).map((img) => ({ img }));
+    else if (sc.key === 'far') sc.cards = (await take(ofPlace(stats.farthestPlaceId), 1)).map((img) => ({ img }));
+    else if (sc.key === 'busiest') sc.cards = (await take(stops.flatMap((s) => s.photos).filter((p) => p.day === stats.busiestDay), 3)).map((img) => ({ img }));
+    else if (sc.key === 'places') {
+      sc.cards = [];
+      for (const pl of sc.top) {
+        const [img] = await take(ofPlace(pl.id), 1);
+        if (img) sc.cards.push({ img, title: pl.name || '', sub: pl.photos });
+      }
+    }
+  }
+  return cover;
+}
+
+// contraste WCAG entre dos colores RGB opacos
+function luminance(c) {
+  const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+export function contrast(a, b) {
+  const x = luminance(a), y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+// la opacidad mínima con la que `fg` sobre `bg` alcanza la razón pedida
+function minAlphaFor(fg, bg, ratio) {
+  for (let a = 0.3; a < 1; a += 0.01) {
+    if (contrast(fg.map((v, i) => v * a + bg[i] * (1 - a)), bg) >= ratio) return Math.round(a * 100) / 100;
+  }
+  return 1;
+}
+
 export async function createScene({
   journey, period, lang = 'es', library, theme, template,
-  showPhotos = true, duration: targetDuration, maxDuration = 80, scale = 1, credit = '',
+  showPhotos = true, wrapped = true, duration: targetDuration, maxDuration = 80, scale = 1, credit = '',
 }) {
   registerFonts();
   const L = T[lang] || T.es;
@@ -155,6 +322,9 @@ export async function createScene({
   const TH = theme;
   const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
   const ink = (a) => rgba(TH.text, a);
+  // texto secundario: nunca por debajo de 4.5:1 contra el fondo del tema (WCAG AA), sea cual sea el tema
+  const softMin = minAlphaFor(TH.text, TH.bg, 4.5);
+  const soft = (a) => ink(Math.max(a, softMin));
   const acc = (a) => rgba(TH.accent, a);
   const hot = (a) => rgba(TH.hot, a);
   const BG = (a) => rgba(TH.bg, a);
@@ -164,11 +334,60 @@ export async function createScene({
   for (const s of stops) s.spots ||= [];
   const world = loadWorld(stops);
   const dots = landDots(world.lo.land);
+  const cullers = new Map();
+  const cullOf = (g) => {
+    const geom = g.type === 'FeatureCollection' && g.features.length === 1 ? g.features[0].geometry : g.type === 'Feature' ? g.geometry : g;
+    if (!cullers.has(g)) cullers.set(g, culler(geom));
+    return cullers.get(g);
+  };
   const graticules = new Map([15, 5, 1].map((s) => [s, geoGraticule().step([s, s])()]));
   if (cardsMode !== 'none') await pickCards(stops, library);
   else for (const s of stops) s.cards = [];
 
-  // ── por parada: huella local (km) y niveles de zoom ───────────────────────────
+  // El arranque: un dato por escena, antes del recorrido. Solo entran los que dicen algo en este periodo.
+  const statScenes = [];
+  if (wrapped) {
+    const up = (x) => (x || '').toUpperCase();
+    const int = (v) => nf.format(Math.round(v));
+    statScenes.push({
+      key: 'photos', label: L.photos, value: stats.photos, fmt: int,
+      line: `${nf.format(stats.activeDays)} ${L.withPhotos}`,
+      sub: `${nf.format(stats.geotagged)} ${L.coords}${stats.videos ? `  ·  ${nf.format(stats.videos)} ${L.videos}` : ''}`,
+    });
+    const hop = stops.reduce((a, s) => ((s.kmFromPrev || 0) > (a?.kmFromPrev || 0) ? s : a), null);
+    if (hop && stats.totalKm >= 1) {
+      statScenes.push({
+        key: 'km', label: L.km, value: stats.totalKm, fmt: stats.totalKm < 100 ? (v) => v.toFixed(1) : int, hop,
+        line: stats.laps >= 0.05 ? `${stats.laps.toFixed(2)} ${L.laps1}` : `${stats.stops} ${L.stops}`,
+        sub: `${L.longest}  ·  ${up(stops[hop.index - 1].place.name)} → ${up(hop.place.name)}  ·  ${int(hop.kmFromPrev)} KM`,
+      });
+    }
+    if (stats.places >= 2) {
+      statScenes.push({
+        key: 'places', label: L.places, value: stats.places, fmt: int,
+        line: stats.countries > 1 ? `${stats.countries} ${L.countries}` : '',
+        top: [...places].sort((a, b) => b.photos - a.photos).slice(0, 3),
+      });
+    }
+    if (stats.farthestKm > 1) {
+      statScenes.push({
+        key: 'far', label: L.far, value: stats.farthestKm, fmt: int, unit: 'km',
+        line: up(stats.farthestPlace),
+        sub: stats.awayDays ? `${stats.awayDays} ${L.away}` : '',
+      });
+    }
+    if (stats.busiestDay != null && stats.activeDays > 1) {
+      const where = stops.find((s) => s.photos.some((p) => p.day === stats.busiestDay));
+      statScenes.push({
+        key: 'busiest', label: L.busiest, value: stats.busiestCount, fmt: int,
+        line: [up(fmtDay(stats.busiestDay, lang, false)), where && up(where.place.name)].filter(Boolean).join('  ·  '),
+      });
+    }
+    for (const sc of statScenes) sc.cards = [];
+  }
+  const coverTiles = wrapped && cardsMode !== 'none' ? await pickHeroes(journey, statScenes, library) : [];
+
+  // por parada: huella local (km) y niveles de zoom
   for (const s of stops) {
     const c = centroid(s.photos);
     const spotOf = new Map();
@@ -198,9 +417,12 @@ export async function createScene({
     }
   }
 
-  // ── línea de tiempo: intro → (salto, estancia)* → cierre ─────────────────────
+  // línea de tiempo: portada → datos → intro → (salto, estancia)* → cierre
   // una estancia con localidades = vista general (ov) + un tramo (sd) por localidad
-  const INTRO = 3.4, OUTRO = 7.5;
+  const COVER = 3.2, STAT = 2.7;
+  const INTRO = wrapped ? 2.6 : 3.4, OUTRO = 7.5;
+  // el arranque se suma a la duración: el recorrido conserva su ritmo
+  const OPENING = wrapped ? COVER + statScenes.length * STAT : 0;
   const raw = [];
   stops.forEach((s, i) => {
     if (i > 0) {
@@ -213,10 +435,15 @@ export async function createScene({
   });
   const natural = raw.reduce((a, s) => a + s.dur, 0);
   const k = targetDuration
-    ? clamp((targetDuration - INTRO - OUTRO) / natural, 0.4, 3)
+    ? clamp((targetDuration - OPENING - INTRO - OUTRO) / natural, 0.4, 3)
     : Math.min(1, (maxDuration - INTRO - OUTRO) / natural);
-  const segments = [{ type: 'intro', t0: 0, t1: INTRO }];
-  let tt = INTRO;
+  const segments = [];
+  if (wrapped) {
+    segments.push({ type: 'cover', t0: 0, t1: COVER });
+    statScenes.forEach((scene, i) => segments.push({ type: 'stat', scene, index: i, t0: COVER + i * STAT, t1: COVER + (i + 1) * STAT }));
+  }
+  segments.push({ type: 'intro', t0: OPENING, t1: OPENING + INTRO });
+  let tt = OPENING + INTRO;
   for (const s of raw) {
     const seg = { ...s, t0: tt, t1: tt + s.dur * k };
     if (s.type === 'dwell') {
@@ -279,12 +506,13 @@ export async function createScene({
   const rng = mulberry32(1337);
   const stars = Array.from({ length: 260 }, () => ({ x: rng() * W, y: rng() * H, r: 0.4 + rng() * 1.3, a: 0.15 + rng() * 0.55, p: rng() * 6.28 }));
 
+  const coverOrder = Array.from({ length: 12 }, (_, i) => i).sort(() => rng() - 0.5);
+
   const canvas = createCanvas(Math.round((W * scale) / 2) * 2, Math.round((H * scale) / 2) * 2);
   const ctx = canvas.getContext('2d');
   const projection = geoOrthographic().clipAngle(90).precision(0.3);
   const path = geoPath(projection, ctx);
 
-  // ── helpers de dibujo ─────────────────────────────────────────────────────────
   function text(str, x, y, { font, color = ink(1), align = 'left', alpha = 1, ls = 0, maxW } = {}) {
     if (alpha <= 0.003) return 0;
     ctx.save();
@@ -337,8 +565,12 @@ export async function createScene({
     const seg = segments.find((s) => t < s.t1) || segments[segments.length - 1];
     const u = clamp((t - seg.t0) / (seg.t1 - seg.t0));
     const cam = { cx: CX, cy: CY, seg, u, ts: t - seg.t0, dur: seg.t1 - seg.t0, spot: -1, v: 0 };
-    if (seg.type === 'intro') {
-      const s0 = stops[0], e = easeOut(u), z = easeInOut(clamp((u - 0.5) / 0.5));
+    if (seg.type === 'cover' || seg.type === 'stat') {
+      // el globo gira despacio detrás de los datos y llega quieto al inicio del recorrido
+      cam.lon = stops[0].lon - 150 - 45 * (1 - t / OPENING) ** 2;
+      cam.lat = 12; cam.R = R_GLOBE;
+    } else if (seg.type === 'intro') {
+      const s0 = stops[0], e = wrapped ? easeInOut(u) : easeOut(u), z = easeInOut(clamp((u - 0.5) / 0.5));
       cam.lon = s0.lon - 150 * (1 - e);
       cam.lat = lerp(12, s0.lat, e);
       cam.R = Math.exp(lerp(Math.log(R_GLOBE), Math.log(s0.R), z));
@@ -405,10 +637,13 @@ export async function createScene({
     ctx.beginPath(); path(graticules.get(R < 1000 ? 15 : R < 5000 ? 5 : 1));
     ctx.strokeStyle = TH.grat; ctx.lineWidth = 1; ctx.stroke();
     // tierra
-    ctx.beginPath(); path(detail.land);
+    // con el encuadre cubriendo menos de ~35° de radio, se descarta la geometría que queda fuera
+    const reach = Math.max(Math.hypot(cx, cy), Math.hypot(W - cx, cy), Math.hypot(cx, H - cy), Math.hypot(W - cx, H - cy)) / R;
+    const near = reach < 0.57 ? (g) => cullOf(g)(cam.lon, cam.lat, Math.asin(reach)) : (g) => g;
+    ctx.beginPath(); path(near(detail.landAt ? detail.landAt(cam.lon, cam.lat) : detail.land));
     ctx.fillStyle = TH.land; ctx.fill();
     ctx.strokeStyle = TH.coast; ctx.lineWidth = 1.3; ctx.stroke();
-    ctx.beginPath(); path(detail.borders);
+    ctx.beginPath(); path(near(detail.borders));
     ctx.strokeStyle = TH.border; ctx.lineWidth = 1; ctx.stroke();
 
     // textura de puntos (solo de lejos)
@@ -446,7 +681,7 @@ export async function createScene({
       ctx.beginPath(); ctx.arc(cam.cx, cam.cy, r, 0, 7);
       ctx.strokeStyle = ink(0.16 * a); ctx.lineWidth = 1; ctx.stroke();
       const lbl = stepKm * i < 1 ? `${Math.round(stepKm * i * 1000)} m` : `${+(stepKm * i).toFixed(1)} km`;
-      text(lbl, cam.cx + r * 0.7071 + 6, cam.cy - r * 0.7071 - 4, { font: MONO(14), color: ink(0.45), alpha: a });
+      text(lbl, cam.cx + r * 0.7071 + 6, cam.cy - r * 0.7071 - 4, { font: MONO(17), color: soft(0.45), alpha: a });
     }
     ctx.restore();
   }
@@ -583,7 +818,7 @@ export async function createScene({
     }
   }
 
-  // ── cabecera: título, fecha corriendo e histograma de fotos por día ──────────
+  // cabecera: título, fecha corriendo e histograma de fotos por día
   function header(alpha, curMs) {
     if (alpha <= 0) return;
     ctx.save(); ctx.globalAlpha = alpha;
@@ -611,10 +846,10 @@ export async function createScene({
       const x = x0 + ((d - period.startDay) / binDays) * bw;
       if (labelStep === 0 && dt.getUTCDate() === 1) {
         ctx.fillStyle = ink(0.3); ctx.fillRect(x, base + 1, 1, 6);
-        if (nDays < 800) text(monthInitial(dt.getUTCMonth(), lang), x + 5, base + 24, { font: MONO(15), color: ink(0.45) });
+        if (nDays < 800) text(monthInitial(dt.getUTCMonth(), lang), x + 5, base + 24, { font: MONO(17), color: soft(0.45) });
       } else if (labelStep && (d - period.startDay) % labelStep === 0) {
         ctx.fillStyle = ink(0.3); ctx.fillRect(x, base + 1, 1, 6);
-        text(String(dt.getUTCDate()), x + 4, base + 24, { font: MONO(15), color: ink(0.45) });
+        text(String(dt.getUTCDate()), x + 4, base + 24, { font: MONO(17), color: soft(0.45) });
       }
     }
     ctx.restore();
@@ -650,22 +885,109 @@ export async function createScene({
     }
     if (lastP && reveal < 1) { ctx.fillStyle = hot(1); ctx.beginPath(); ctx.arc(lastP[0], lastP[1], 4, 0, 7); ctx.fill(); }
     // rótulo y escala
-    text(L.footprint, x + 12, y + 24, { font: MONO(14, 500), color: ink(0.55), ls: 2 });
+    text(L.footprint, x + 12, y + 24, { font: MONO(17, 500), color: soft(0.55), ls: 2 });
     ctx.fillStyle = ink(0.6); ctx.fillRect(x + 12, y + h - 16, g, 2);
-    text(`${niceKm} km`, x + 12, y + h - 24, { font: MONO(13), color: ink(0.55) });
+    text(`${niceKm} km`, x + 12, y + h - 24, { font: MONO(17), color: soft(0.55) });
     ctx.restore();
   }
 
-  function card(img, cx, cy, w, h, rot, s) {
+  // recorte al aspecto del marco, un poco hacia arriba (donde suelen estar las caras)
+  function cropTo(img, x, y, w, h, zoom = 1) {
+    const ar = w / h, sar = img.width / img.height;
+    const sw = (sar > ar ? img.height * ar : img.width) / zoom, sh = (sar > ar ? img.height : img.width / ar) / zoom;
+    ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) * 0.4, sw, sh, x, y, w, h);
+  }
+
+  // caption: pie tipo polaroid dentro del marco, { title, sub }
+  function card(img, cx, cy, w, h, rot, s, { zoom = 1, caption } = {}) {
     if (s <= 0 || !img) return;
+    const b = w > 320 ? 10 : 6, foot = caption ? 74 : 0;
     ctx.save();
     ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(s, s);
     ctx.fillStyle = TH.dark ? 'rgba(0,0,0,0.45)' : 'rgba(40,30,10,0.22)'; ctx.fillRect(-w / 2 + 6, -h / 2 + 10, w, h);
     ctx.fillStyle = TH.cardFrame; ctx.fillRect(-w / 2, -h / 2, w, h);
-    // recorte al aspecto de la carta, un poco hacia arriba (donde suelen estar las caras)
-    const iw = w - 12, ih = h - 12, ar = iw / ih, sar = img.width / img.height;
-    const sw = sar > ar ? img.height * ar : img.width, sh = sar > ar ? img.height : img.width / ar;
-    ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) * 0.4, sw, sh, -w / 2 + 6, -h / 2 + 6, iw, ih);
+    cropTo(img, -w / 2 + b, -h / 2 + b, w - 2 * b, h - 2 * b - foot, zoom);
+    if (caption) {
+      // el marco es claro en casi todos los temas: el pie va en el tono oscuro del tema
+      const dark = TH.dark ? BG(1) : ink(1);
+      const f = MONO(21, 700);
+      text(ellipsize(caption.title, f, 1, w - 2 * b - 16), -w / 2 + b + 8, h / 2 - foot + 26, { font: f, color: dark, ls: 1 });
+      text(caption.sub, -w / 2 + b + 8, h / 2 - foot + 56, { font: MONO(17, 500), color: dark, ls: 1, alpha: 0.75 });
+    }
+    ctx.restore();
+  }
+
+  function coverPanel(ts, dur) {
+    const n = coverTiles.length;
+    const out = clamp((dur - ts) / 0.45);
+    if (n) {
+      const [cols, rows] = n >= 12 ? [3, 4] : n >= 6 ? [2, 3] : n >= 2 ? [1, 2] : [1, 1];
+      const tw = W / cols, th = H / rows;
+      ctx.save();
+      ctx.globalAlpha = out;
+      ctx.fillStyle = BG(1); ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < cols * rows; i++) {
+        const a = clamp((ts - coverOrder[i] * 0.07) / 0.4);
+        if (a <= 0) continue;
+        const x = (i % cols) * tw, y = Math.floor(i / cols) * th;
+        ctx.save();
+        ctx.globalAlpha = out * a;
+        ctx.beginPath(); ctx.rect(x, y, tw, th); ctx.clip();
+        // cada foto entra asentándose y sigue acercándose despacio mientras dura la portada
+        cropTo(coverTiles[i], x, y, tw, th, 1.12 - 0.08 * easeOut(a) + 0.05 * (ts / dur));
+        ctx.restore();
+      }
+      // velo: el título se tiene que leer encima de cualquier foto
+      // solo en la franja del título, para no apagar la mitad del mosaico
+      const g = ctx.createLinearGradient(0, 860, 0, 1760);
+      // un fondo claro necesita un velo más denso: una foto oscura debajo le quita contraste al subtítulo
+      const veil = TH.dark ? 0.84 : 0.92;
+      g.addColorStop(0, BG(0)); g.addColorStop(0.3, BG(veil)); g.addColorStop(0.72, BG(veil)); g.addColorStop(1, BG(0.3));
+      ctx.fillStyle = g; ctx.fillRect(0, 860, W, 900);
+      ctx.fillStyle = BG(0.3); ctx.fillRect(0, 1760, W, H - 1760);
+      ctx.restore();
+    }
+    ctx.save(); ctx.globalAlpha = Math.min(clamp((ts - 0.25) / 0.5), out);
+    ctx.translate(0, (1 - easeOut(clamp((ts - 0.25) / 0.8))) * 30);
+    text(period.title, M - 8, 1390, { font: TITLE(period.title.length <= 5 ? 300 : 190, true), maxW: W - 2 * M });
+    text(period.subtitle, M, 1458, { font: MONO(27, 700), color: acc(1), ls: 5, maxW: W - 2 * M });
+    ctx.restore();
+  }
+
+  // dónde van las fotos de una escena de datos según cuántas haya: [x, y, ancho, alto, giro]
+  const STAT_CARDS = {
+    1: [[540, 668, 600, 760, -0.02]],
+    2: [[322, 640, 420, 540, -0.035], [758, 712, 420, 540, 0.03]],
+    3: [[262, 716, 380, 490, -0.05], [818, 716, 380, 490, 0.05], [540, 610, 400, 520, 0.012]],
+  };
+  const STAT_CAPTIONED = [[206, 640, 312, 470, -0.03], [540, 690, 312, 470, 0.02], [874, 640, 312, 470, -0.015]];
+
+  function statPanel(seg, ts, dur) {
+    const sc = seg.scene;
+    const a = Math.min(clamp(ts / 0.3), clamp((dur - ts) / 0.25));
+    if (a <= 0) return;
+    const slots = sc.key === 'places' ? STAT_CAPTIONED : STAT_CARDS[sc.cards.length] || [];
+    sc.cards.forEach((c, i) => {
+      const [x, y, w, h, rot] = slots[i];
+      const pop = easeOutBack(clamp((ts - 0.1 - i * 0.13) / 0.45));
+      ctx.save(); ctx.globalAlpha = clamp((dur - ts) / 0.25);
+      card(c.img, x, y, w, h, rot, pop, {
+        zoom: 1 + 0.07 * (ts / dur),
+        caption: c.title != null ? { title: c.title.toUpperCase(), sub: `${nf.format(c.sub)} ${L.photos}` } : null,
+      });
+      ctx.restore();
+    });
+    ctx.save(); ctx.globalAlpha = a;
+    ctx.translate(0, (1 - easeOut(clamp(ts / 0.4))) * 18);
+    text(sc.label, M, 1128, { font: MONO(23, 700), color: acc(1), ls: 3 });
+    const pad = (v) => String(v).padStart(2, '0');
+    text(`${pad(seg.index + 1)}/${pad(statScenes.length)}`, W - M, 1128, { font: MONO(22), color: soft(0.55), align: 'right', ls: 1 });
+    const num = sc.fmt(sc.value * easeOut(clamp(ts / 1.1)));
+    const w = text(num, M - 8, 1356, { font: TITLE(250), maxW: W - 2 * M - (sc.unit ? 170 : 0) });
+    if (sc.unit) text(sc.unit, M + w + 12, 1356, { font: TITLE(110, true), color: ink(0.7) });
+    const la = clamp((ts - 0.45) / 0.4);
+    if (sc.line) text(sc.line, M, 1424, { font: MONO(27, 500), color: ink(0.85), ls: 2, alpha: la, maxW: W - 2 * M });
+    if (sc.sub) text(sc.sub, M, 1468, { font: MONO(22), color: soft(0.55), ls: 1.5, alpha: clamp((ts - 0.7) / 0.4), maxW: W - 2 * M });
     ctx.restore();
   }
 
@@ -680,7 +1002,7 @@ export async function createScene({
     const tag = `${L.stop} ${String(s.index + 1).padStart(2, '0')}/${String(stops.length).padStart(2, '0')}${s.revisit ? ` · ${L.back}` : ''}`;
     text(tag, M, 1128, { font: MONO(23, 700), color: acc(1), ls: 3 });
     const at = spot >= 0 ? s.spots[spot] : s;
-    text(fmtCoord(at, 4), W - M, 1128, { font: MONO(21), color: ink(0.55), align: 'right', ls: 1 });
+    text(fmtCoord(at, 4), W - M, 1128, { font: MONO(22), color: soft(0.55), align: 'right', ls: 1 });
     text(s.place.name || fmtCoord(s, 2), M - 4, 1236, { font: TITLE(116), maxW: W - 2 * M });
     const ctxName = s.place.city && s.place.city !== s.place.name ? s.place.city : s.place.country;
     const line = [ctxName, fmtRange(s.startMs, s.endMs, lang)].filter(Boolean).join('  ·  ').toUpperCase();
@@ -688,13 +1010,13 @@ export async function createScene({
     if (spot >= 0 && !done) {
       const sp = s.spots[spot];
       const meta = `${L.spot} ${spot + 1}/${s.spots.length}  ·  ${(sp.name || '').toUpperCase()}  ·  ${nf.format(sp.n)} ${L.photos}`;
-      text(ellipsize(meta, MONO(19, 700), 1.5, W - 2 * M), M, 1326, { font: MONO(19, 700), color: hot(1), ls: 1.5 });
+      text(ellipsize(meta, MONO(22, 700), 1.5, W - 2 * M), M, 1326, { font: MONO(22, 700), color: hot(1), ls: 1.5 });
     } else {
       const shown = Math.round(s.n * reveal);
       let meta = `${nf.format(shown)} ${L.photos}  ·  ${s.days} ${s.days === 1 ? L.day : L.days}`;
       const extra = s.spots.length ? s.spots.map((x) => x.name).filter(Boolean) : s.moments;
       if (extra.length) meta += `  ·  ${extra.join(' / ').toUpperCase()}`;
-      text(ellipsize(meta, MONO(19), 1.5, W - 2 * M), M, 1326, { font: MONO(19), color: ink(0.5), ls: 1.5 });
+      text(ellipsize(meta, MONO(22), 1.5, W - 2 * M), M, 1326, { font: MONO(22), color: soft(0.5), ls: 1.5 });
     }
 
     const by = 1352, bh = 230;
@@ -724,7 +1046,7 @@ export async function createScene({
     ctx.save(); ctx.globalAlpha = alpha;
     text(L.transit, M, 1128, { font: MONO(23, 700), color: acc(1), ls: 3 });
     const [lon, lat] = seg.interp(easeInOut(u));
-    text(fmtCoord({ lat, lon }, 4), W - M, 1128, { font: MONO(21), color: ink(0.55), align: 'right', ls: 1 });
+    text(fmtCoord({ lat, lon }, 4), W - M, 1128, { font: MONO(22), color: soft(0.55), align: 'right', ls: 1 });
     const km = seg.km * easeInOut(u);
     const w = text(seg.km < 20 ? km.toFixed(1) : nf.format(Math.round(km)), M - 4, 1236, { font: TITLE(116) });
     text('km', M + w + 14, 1236, { font: TITLE(64, true), color: ink(0.7) });
@@ -738,10 +1060,18 @@ export async function createScene({
     if (a <= 0) return;
     ctx.save(); ctx.globalAlpha = a;
     ctx.translate(0, (1 - easeOut(clamp(t / 0.9))) * 30);
+    if (wrapped) {
+      // el título y los datos ya salieron en el arranque: aquí solo se anuncia el recorrido
+      text(L.route, M - 6, 1390, { font: TITLE(190, true), maxW: W - 2 * M });
+      const line = `${stats.stops} ${L.stops}  ·  ${fmtDay(period.startDay, lang, false)} – ${fmtDay(period.endDay, lang, false)}`.toUpperCase();
+      text(line, M, 1458, { font: MONO(27, 700), color: acc(1), ls: 4, maxW: W - 2 * M });
+      ctx.restore();
+      return;
+    }
     text(period.title, M - 8, 1390, { font: TITLE(period.title.length <= 5 ? 300 : 190, true), maxW: W - 2 * M });
     text(period.subtitle, M, 1458, { font: MONO(27, 700), color: acc(1), ls: 5, maxW: W - 2 * M });
     const line = `${nf.format(stats.photos)} ${L.photos}  ·  ${nf.format(stats.geotagged)} ${L.coords}  ·  ${stats.stops} ${L.stops}`;
-    text(line, M, 1506, { font: MONO(20), color: ink(0.55), ls: 1.5, alpha: clamp((t - 0.5) / 0.6), maxW: W - 2 * M });
+    text(line, M, 1506, { font: MONO(22), color: soft(0.55), ls: 1.5, alpha: clamp((t - 0.5) / 0.6), maxW: W - 2 * M });
     ctx.restore();
   }
 
@@ -767,14 +1097,14 @@ export async function createScene({
       const ca = clamp((ts - 1.8 - i * 0.16) / 0.5);
       const x = M + col * 325, y = 1248 + row * 150;
       text(fmt(val * easeOut(clamp((ts - 1.8 - i * 0.16) / 1.3))), x - 2, y, { font: TITLE(84), alpha: ca, maxW: 300 });
-      text(label, x, y + 36, { font: MONO(17, 500), color: ink(0.55), ls: 2, alpha: ca });
+      text(label, x, y + 36, { font: MONO(19, 500), color: soft(0.55), ls: 2, alpha: ca });
     });
     const fa = clamp((ts - 3.3) / 0.6);
     if (stats.farthestKm > 1) {
-      text(`${L.far}  ·  ${(stats.farthestPlace || '').toUpperCase()}  ·  ${nf.format(Math.round(stats.farthestKm))} KM`, M, 1500, { font: MONO(19), color: ink(0.6), ls: 1.5, alpha: fa, maxW: W - 2 * M });
+      text(`${L.far}  ·  ${(stats.farthestPlace || '').toUpperCase()}  ·  ${nf.format(Math.round(stats.farthestKm))} KM`, M, 1500, { font: MONO(22), color: soft(0.6), ls: 1.5, alpha: fa, maxW: W - 2 * M });
     }
     if (stats.busiestDay != null) {
-      text(`${L.busiest}  ·  ${fmtDay(stats.busiestDay, lang, false).toUpperCase()}  ·  ${nf.format(stats.busiestCount)} ${L.photos}`, M, 1536, { font: MONO(19), color: ink(0.6), ls: 1.5, alpha: fa, maxW: W - 2 * M });
+      text(`${L.busiest}  ·  ${fmtDay(stats.busiestDay, lang, false).toUpperCase()}  ·  ${nf.format(stats.busiestCount)} ${L.photos}`, M, 1536, { font: MONO(22), color: soft(0.6), ls: 1.5, alpha: fa, maxW: W - 2 * M });
     }
     // la ruta, lugar por lugar
     const names = [];
@@ -814,6 +1144,10 @@ export async function createScene({
     ctx.fillStyle = BG(1); ctx.fillRect(0, 0, W, H);
 
     drawGlobe(cam, proj, t);
+    if (seg.type === 'stat') {
+      // el globo queda de fondo: lo que se mira es la foto y el número
+      ctx.fillStyle = BG(0.4); ctx.fillRect(0, 0, W, H);
+    }
     rangeRings(cam);
     drawJourney(cam, proj, t);
     spotLabel(cam, proj);
@@ -821,7 +1155,8 @@ export async function createScene({
 
     // fecha "actual" del relato
     let curMs = period.startDay * DAYMS, hAlpha = 1;
-    if (seg.type === 'intro') { hAlpha = clamp((ts - (INTRO - 0.7)) / 0.6); curMs = stops[0].startMs; }
+    if (seg.type === 'cover' || seg.type === 'stat') hAlpha = 0;
+    else if (seg.type === 'intro') { hAlpha = clamp((ts - (INTRO - 0.7)) / 0.6); curMs = stops[0].startMs; }
     else if (seg.type === 'dwell') {
       const s = seg.stop;
       if (!s.spots.length) curMs = lerp(s.startMs, s.endMs, easeOut(clamp(u / 0.75)));
@@ -834,7 +1169,9 @@ export async function createScene({
     else { curMs = (period.endDay + 1) * DAYMS; hAlpha = 1 - clamp(ts / 0.8); }
     header(hAlpha, curMs);
 
-    if (seg.type === 'intro') introPanel(ts);
+    if (seg.type === 'cover') coverPanel(ts, dur);
+    else if (seg.type === 'stat') statPanel(seg, ts, dur);
+    else if (seg.type === 'intro') introPanel(ts);
     else if (seg.type === 'dwell') dwellPanel(seg.stop, clamp(ts / 0.35), ts, false, cam.spot);
     else if (seg.type === 'hop') {
       dwellPanel(seg.from, 1 - clamp(ts / 0.25), 0, true);
@@ -844,7 +1181,8 @@ export async function createScene({
       outroPanel(ts);
       creditMark(ts);
     }
-    text(L.sig, W / 2, 1846, { font: MONO(14), color: ink(0.28), align: 'center', ls: 3 });
+    // en la portada caería encima de las fotos, donde no se lee
+    if (seg.type !== 'cover') text(L.sig, W / 2, 1846, { font: MONO(17), color: soft(0.28), align: 'center', ls: 3 });
   }
 
   return { canvas, draw, duration, segments, W: canvas.width, H: canvas.height };

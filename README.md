@@ -10,15 +10,16 @@
 
 Corres un comando y obtienes un MP4 vertical (1080×1920, H.264, 30 fps) listo para Instagram Reels / Stories, un póster PNG y un JSON con los datos.
 
-> *English:* photprint turns the metadata of your macOS Photos library into a vertical "year wrapped" video: a globe hopping between the places you photographed, with stats, footprint maps and your best shots. Everything runs locally. Run `node wrapped.mjs --lang en --help` — on-screen video text supports `es` and `en`; the CLI and docs are in Spanish.
+> *English:* photprint turns the metadata of your macOS Photos library into a vertical "year wrapped" video: a globe hopping between the places you photographed, with stats, footprint maps and your best shots. Everything runs locally. Run `node wrapped.mjs --lang en --help`. On-screen video text supports `es` and `en`; the CLI and docs are in Spanish.
 
 ## Qué muestra el video
 
-1. **Apertura**: el globo gira con el título del periodo y los totales.
-2. **Recorrido**: tus paradas en orden cronológico, unidas por arcos de círculo máximo. En cada una: nombre, país, fechas, coordenadas, número de fotos, una **huella** (el trazo de tus fotos, en km) y tres fotos.
-3. **Zoom por localidades** (opcional, `--detail`): dentro de cada parada entra a los barrios y puntos de interés donde estuviste.
-4. **Arriba, siempre**: histograma de fotos por día con un cursor que avanza.
-5. **Cierre**: kilómetros recorridos, vueltas al mundo, países, lugares, días de viaje y la ruta completa.
+1. **Portada**: un mosaico con tus mejores fotos del periodo y el título encima.
+2. **Tus datos, uno por escena**: fotos tomadas, kilómetros recorridos, lugares (con los tres más fotografiados), el punto más lejos de casa y el día más fotografiado. Cada dato sale con fotos de ese lugar o de ese día. Los que no dicen nada en tu periodo se omiten (por ejemplo, "más lejos de casa" si no saliste de tu ciudad).
+3. **Recorrido**: tus paradas en orden cronológico, unidas por arcos de círculo máximo. En cada una: nombre, país, fechas, coordenadas, número de fotos, una **huella** (el trazo de tus fotos, en km) y tres fotos.
+4. **Zoom por localidades** (opcional, `--detail`): dentro de cada parada entra a los barrios y puntos de interés donde estuviste.
+5. **Arriba, durante el recorrido**: histograma de fotos por día con un cursor que avanza.
+6. **Cierre**: kilómetros recorridos, vueltas al mundo, países, lugares, días de viaje y la ruta completa.
 
 ## Privacidad
 
@@ -127,7 +128,7 @@ node wrapped.mjs --year 2025                          # 3. render final (unos mi
 | `postal` | fotos grandes, sin huella |
 | `datos` | sin fotos: huella panorámica |
 
-`--no-photos` quita las fotos con cualquier plantilla.
+`--no-photos` quita las fotos con cualquier plantilla. `--no-wrapped` (o `"wrapped": false` en la configuración) quita la portada y los datos del inicio: el video empieza directo en el recorrido.
 
 ### Que en las fotos con gente salgas tú
 
@@ -153,7 +154,7 @@ Con `--me` (o `"me"` en la configuración), una foto con personas en primer plan
 
 | Opción | Por defecto | |
 | --- | --- | --- |
-| `--duration <seg>` | automático | duración total objetivo |
+| `--duration <seg>` | automático | duración total objetivo, con la portada y los datos incluidos (unos 17 s en un año con viajes) |
 | `--fps <n>` | 30 | |
 | `--scale <f>` | 1 | `0.5` = borrador rápido a media resolución |
 | `--title <txt>` | el periodo | título grande |
@@ -164,6 +165,7 @@ Con `--me` (o `"me"` en la configuración), una foto con personas en primer plan
 | `--dry` | | solo analiza e imprime las paradas |
 | `--stills` | | un PNG por escena en vez del video |
 | `--frame <seg>` | | un solo cuadro |
+| `--demo` | | usa una biblioteca sintética en vez de la tuya: sirve para probar temas y plantillas, y funciona en cualquier sistema |
 
 ## Configuración
 
@@ -230,7 +232,10 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 | [`src/period.mjs`](src/period.mjs) | periodos y formato de fechas |
 | [`src/themes.mjs`](src/themes.mjs) | temas y plantillas |
 | [`src/scene.mjs`](src/scene.mjs) | la escena: una función determinista `draw(t)` que pinta el cuadro del segundo `t` |
+| [`src/render.mjs`](src/render.mjs) | codifica los cuadros con ffmpeg: H.264 con color BT.709, y el `.mp4` solo aparece si el render terminó bien |
+| [`src/demo.mjs`](src/demo.mjs) | la biblioteca sintética de `--demo` |
 | [`src/geo.mjs`](src/geo.mjs) | geometría esférica y easing |
+| [`scripts/bench.mjs`](scripts/bench.mjs) | mide ms por cuadro y saca un hash por escena, para comprobar que una optimización no cambió el dibujo |
 
 1. **Extracción.** Una consulta de solo lectura por periodo. Las horas se manejan como "hora de pared" de donde se tomó cada foto.
 2. **Paradas.** Agrupación espacial por radio (automático: amplio para un año, de barrio para una ciudad) y luego rachas cronológicas. Las fotos sueltas (la ventanilla del avión) se descartan.

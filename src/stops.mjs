@@ -415,6 +415,7 @@ export function buildJourney(photos, opts = {}) {
     awayDays: awayDays.size,
     farthestKm: farthest.km,
     farthestPlace: farthest.place.name,
+    farthestPlaceId: farthest.place.id,
     busiestDay: busiest.day,
     busiestCount: busiest.n,
     activeDays: perDay.size,
