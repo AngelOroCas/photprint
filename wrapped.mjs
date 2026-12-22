@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// photprint — tu año en coordenadas.
+// photprint: tu año en coordenadas.
 // Lee la metadata de tu biblioteca de Fotos y genera un video vertical (1080×1920) listo para Instagram.
 import { parseArgs } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { extractPhotos, findHome, loadPlaceInfos, tagFaces, defaultLibrary } from './src/extract.mjs';
 import { buildJourney, buildSpots } from './src/stops.mjs';
@@ -12,12 +11,13 @@ import { THEMES, TEMPLATES, resolveTheme, resolveTemplate } from './src/themes.m
 import { haversine } from './src/geo.mjs';
 import { resolvePeriod, fmtRange, fmtDay } from './src/period.mjs';
 import { fmtCoord } from './src/geo.mjs';
+import { encodeVideo } from './src/render.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CREDIT = 'github.com/AngelOroCas/photprint';
 
 const HELP = `
-photprint — tu año en coordenadas
+photprint: tu año en coordenadas
 
   node wrapped.mjs [periodo] [opciones]
 
@@ -46,6 +46,7 @@ Video
   --fps <n>                 cuadros por segundo (30)
   --scale <f>               escala de render, 0.5 = borrador rápido (1)
   --no-photos               no mostrar fotos, solo datos
+  --no-wrapped              sin el arranque de fotos y datos: el video empieza directo en el recorrido
   --me <nombre>             tu nombre en Fotos → Personas: si una foto tiene gente, solo se usa si sales tú
   --title <txt>             título grande (por defecto el periodo)
   --credit <txt>            marca de agua del cierre (por defecto el repo del proyecto; "" la quita)
@@ -57,6 +58,7 @@ Otros
   --dry                     solo analiza e imprime las paradas
   --stills                  exporta un PNG por escena en vez del video
   --frame <seg>             exporta un solo cuadro en ese segundo
+  --demo                    usa una biblioteca sintética en vez de la tuya (para probar temas; funciona en cualquier sistema)
 `;
 
 const { values: args } = parseArgs({
@@ -66,7 +68,7 @@ const { values: args } = parseArgs({
     city: { type: 'string' }, detail: { type: 'string' }, theme: { type: 'string' }, credit: { type: 'string' }, template: { type: 'string' },
     radius: { type: 'string' }, 'min-photos': { type: 'string' }, 'max-stops': { type: 'string' },
     duration: { type: 'string' }, fps: { type: 'string' }, scale: { type: 'string' },
-    'no-photos': { type: 'boolean' }, me: { type: 'string' }, title: { type: 'string' }, lang: { type: 'string' },
+    'no-photos': { type: 'boolean' }, 'no-wrapped': { type: 'boolean' }, demo: { type: 'boolean' }, me: { type: 'string' }, title: { type: 'string' }, lang: { type: 'string' },
     out: { type: 'string' }, library: { type: 'string' },
     dry: { type: 'boolean' }, stills: { type: 'boolean' }, frame: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
@@ -80,7 +82,7 @@ const cfgPath = path.join(ROOT, 'photprint.config.json');
 if (fs.existsSync(cfgPath)) config = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
 
 const lang = args.lang || config.lang || 'es';
-const library = args.library || config.library || defaultLibrary();
+let library = args.library || config.library || defaultLibrary();
 const outDir = path.resolve(args.out || config.out || path.join(ROOT, 'out'));
 const num = (v) => (v == null ? undefined : Number(v));
 const clamp3 = (d) => Math.min(3, Math.max(1, Math.round(d) || 1));
@@ -100,9 +102,14 @@ async function main() {
   if (args.title) period.title = args.title;
 
   console.log(amber(`\n◐ photprint`) + dim(`  ${period.title} · ${fmtDay(period.startDay, lang)} → ${fmtDay(period.endDay, lang)}`));
-  let photos = extractPhotos(library, period);
+  let photos;
+  if (args.demo) {
+    const { makeDemo, DEMO_RENAME } = await import('./src/demo.mjs');
+    ({ photos, library } = makeDemo(period));
+    config = { rename: DEMO_RENAME };
+  } else photos = extractPhotos(library, period);
   if (!photos.length) throw new Error('No hay fotos en ese periodo.');
-  const me = args.me || config.me;
+  const me = args.demo ? null : args.me || config.me;
   if (me) {
     const f = tagFaces(library, photos, me);
     console.log(dim(`  fotos del video: con gente solo si sale ${f.name} (${nf.format(f.withMe)} fotos contigo · ${nf.format(f.blocked)} descartadas)`));
@@ -110,8 +117,8 @@ async function main() {
   const detail = clamp3(num(args.detail) ?? config.detail ?? 1);
   const theme = resolveTheme(args.theme || config.theme || 'noche', config.themes);
   const template = resolveTemplate(args.template || config.template || 'clasico', config.templates);
-  const lookup = (uuids) => loadPlaceInfos(library, uuids);
-  const home = config.home || findHome(library, period.endDay);
+  const lookup = args.demo ? null : (uuids) => loadPlaceInfos(library, uuids);
+  const home = args.demo ? (await import('./src/demo.mjs')).DEMO_HOME : config.home || findHome(library, period.endDay);
   const journeyOpts = {
     minPhotos: num(args['min-photos']) ?? config.minPhotos,
     maxStops: num(args['max-stops']) ?? config.maxStops,
@@ -119,7 +126,7 @@ async function main() {
   };
 
   // --city: primero se ubican las ciudades del periodo, luego se queda solo con las fotos de una
-  let slug = period.slug;
+  let slug = (args.demo ? 'demo_' : '') + period.slug;
   if (args.city) {
     const norm = (x) => (x || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
     const coarse = buildJourney(photos, { ...journeyOpts, radiusKm: 60, lookup: null });
@@ -221,6 +228,7 @@ async function main() {
   const scene = await createScene({
     journey, period, lang, library, theme, template,
     showPhotos: !args['no-photos'],
+    wrapped: !(args['no-wrapped'] || config.wrapped === false),
     maxDuration: [80, 105, 150][detail - 1],
     credit: args.credit ?? config.credit ?? DEFAULT_CREDIT,
     duration: num(args.duration) ?? config.duration,
@@ -255,34 +263,18 @@ async function main() {
     return;
   }
 
-  // render cuadro a cuadro → ffmpeg (H.264, yuv420p, faststart: lo que Instagram espera)
-  const { default: ffmpegPath } = await import('ffmpeg-static');
   const out = `${base}.mp4`;
-  const ff = spawn(ffmpegPath, [
-    '-y', '-loglevel', 'error',
-    '-f', 'rawvideo', '-pix_fmt', 'rgba', '-video_size', `${W}x${H}`, '-framerate', String(fps), '-i', 'pipe:0',
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
-    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
-    '-movflags', '+faststart', '-an', out,
-  ], { stdio: ['pipe', 'inherit', 'inherit'] });
-  const done = new Promise((res, rej) => {
-    ff.on('close', (code) => (code === 0 ? res() : rej(new Error(`ffmpeg terminó con código ${code}`))));
-    ff.on('error', rej);
-  });
-  const total = Math.round(duration * fps);
   const started = Date.now();
-  for (let f = 0; f < total; f++) {
-    scene.draw(f / fps);
-    if (!ff.stdin.write(canvas.data())) await new Promise((r) => ff.stdin.once('drain', r));
-    if (f % 15 === 0 || f === total - 1) {
-      const pct = (f + 1) / total;
+  const { poster } = await encodeVideo(scene, {
+    out, fps,
+    onFrame: (f, total) => {
+      if (f % 15 !== 1 && f !== total) return;
+      const pct = f / total;
       const bar = '█'.repeat(Math.round(pct * 28)).padEnd(28, '░');
-      process.stdout.write(`\r  ${amber(bar)} ${String(Math.round(pct * 100)).padStart(3)}%  ${f + 1}/${total} cuadros`);
-    }
-  }
-  fs.writeFileSync(`${base}_poster.png`, canvas.toBuffer('image/png'));
-  ff.stdin.end();
-  await done;
+      process.stdout.write(`\r  ${amber(bar)} ${String(Math.round(pct * 100)).padStart(3)}%  ${f}/${total} cuadros`);
+    },
+  });
+  fs.writeFileSync(`${base}_poster.png`, poster);
   const secs = ((Date.now() - started) / 1000).toFixed(0);
   console.log(`\n\n  ✓ video  → ${out}  ${dim(`(${duration.toFixed(1)} s, ${W}×${H}, ${fps} fps, render en ${secs} s)`)}`);
   console.log(`  ✓ póster → ${base}_poster.png\n`);

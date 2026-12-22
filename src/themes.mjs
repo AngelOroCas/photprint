@@ -18,7 +18,7 @@ export const THEMES = {
   // atlas impreso: papel, tinta, bermellón y mar azul
   papel: {
     dark: false,
-    bg: [238, 231, 214], text: [27, 33, 56], accent: [212, 66, 40], hot: [14, 48, 104],
+    bg: [238, 231, 214], text: [27, 33, 56], accent: [188, 50, 26], hot: [14, 48, 104],
     ocean: ['#c3dbe9', '#9cc0d8'], land: '#f6efdd',
     coast: 'rgba(38,72,110,0.7)', border: 'rgba(27,33,56,0.2)', grat: 'rgba(30,70,120,0.13)',
     dots: '#1b2138', atmo: [120, 170, 205], limb: [30, 70, 115, 0.28], stars: false,
