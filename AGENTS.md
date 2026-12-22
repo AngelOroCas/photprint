@@ -56,7 +56,7 @@ Todas las opciones: `node wrapped.mjs --help`. Los renders largos pueden pasar d
 
 ## Si vas a modificar el código
 
-- `src/scene.mjs` es una función determinista `draw(t)`: mismo input, mismo cuadro. No uses `Date.now()` ni `Math.random()` ahí (hay un generador con semilla).
+- `src/scene.mjs` es una función determinista `draw(t)`: mismo input, mismo cuadro. No uses `Date.now()` ni `Math.random()` ahí (hay un generador con semilla). El render en paralelo (`--jobs`) depende de esto: cada hilo arma su propia escena y dibuja cuadros salteados, así que `draw(t)` tampoco puede guardar estado de un cuadro al siguiente que cambie el resultado.
 - El lienzo lógico es 1080×1920; el contenido importante va entre y≈220 y y≈1580 (zonas seguras de Instagram).
 - Temas y plantillas se añaden en `src/themes.mjs`, o sin tocar código desde la configuración (`themes`, `templates`).
 - No hay suite de pruebas. Verifica con `--dry` y con `--stills --scale 0.5`, y mira los PNG resultantes antes de dar algo por bueno.

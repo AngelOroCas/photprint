@@ -11,7 +11,7 @@ import { THEMES, TEMPLATES, resolveTheme, resolveTemplate } from './src/themes.m
 import { haversine } from './src/geo.mjs';
 import { resolvePeriod, fmtRange, fmtDay } from './src/period.mjs';
 import { fmtCoord } from './src/geo.mjs';
-import { encodeVideo } from './src/render.mjs';
+import { encodeVideo, encodeVideoParallel, defaultJobs } from './src/render.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CREDIT = 'github.com/AngelOroCas/photprint';
@@ -45,6 +45,7 @@ Video
   --duration <seg>          duración total objetivo (auto)
   --fps <n>                 cuadros por segundo (30)
   --scale <f>               escala de render, 0.5 = borrador rápido (1)
+  --jobs <n>                hilos de render en paralelo (auto según tus núcleos; 1 = sin paralelismo)
   --no-photos               no mostrar fotos, solo datos
   --no-wrapped              sin el arranque de fotos y datos: el video empieza directo en el recorrido
   --me <nombre>             tu nombre en Fotos → Personas: si una foto tiene gente, solo se usa si sales tú
@@ -67,7 +68,7 @@ const { values: args } = parseArgs({
     from: { type: 'string' }, to: { type: 'string' },
     city: { type: 'string' }, detail: { type: 'string' }, theme: { type: 'string' }, credit: { type: 'string' }, template: { type: 'string' },
     radius: { type: 'string' }, 'min-photos': { type: 'string' }, 'max-stops': { type: 'string' },
-    duration: { type: 'string' }, fps: { type: 'string' }, scale: { type: 'string' },
+    duration: { type: 'string' }, fps: { type: 'string' }, scale: { type: 'string' }, jobs: { type: 'string' },
     'no-photos': { type: 'boolean' }, 'no-wrapped': { type: 'boolean' }, demo: { type: 'boolean' }, me: { type: 'string' }, title: { type: 'string' }, lang: { type: 'string' },
     out: { type: 'string' }, library: { type: 'string' },
     dry: { type: 'boolean' }, stills: { type: 'boolean' }, frame: { type: 'string' },
@@ -225,15 +226,44 @@ async function main() {
   const { createScene } = await import('./src/scene.mjs');
   const scale = num(args.scale) ?? 1;
   const fps = num(args.fps) ?? 30;
-  const scene = await createScene({
-    journey, period, lang, library, theme, template,
+  const jobs = num(args.jobs) ?? config.jobs ?? defaultJobs();
+  if (!Number.isInteger(jobs) || jobs < 1) throw new Error('--jobs espera un entero mayor o igual a 1');
+  const sceneOptions = {
+    journey, period, lang, library,
     showPhotos: !args['no-photos'],
     wrapped: !(args['no-wrapped'] || config.wrapped === false),
     maxDuration: [80, 105, 150][detail - 1],
     credit: args.credit ?? config.credit ?? DEFAULT_CREDIT,
     duration: num(args.duration) ?? config.duration,
     scale,
-  });
+  };
+  const out = `${base}.mp4`;
+  const started = Date.now();
+  const onFrame = (f, total) => {
+    if (f % 15 !== 1 && f !== total) return;
+    const pct = f / total;
+    const bar = '█'.repeat(Math.round(pct * 28)).padEnd(28, '░');
+    process.stdout.write(`\r  ${amber(bar)} ${String(Math.round(pct * 100)).padStart(3)}%  ${f}/${total} cuadros`);
+  };
+  const report = ({ poster, duration, W, H }, how) => {
+    fs.writeFileSync(`${base}_poster.png`, poster);
+    const secs = ((Date.now() - started) / 1000).toFixed(0);
+    console.log(`\n\n  ✓ video  → ${out}  ${dim(`(${duration.toFixed(1)} s, ${W}×${H}, ${fps} fps, render en ${secs} s${how})`)}`);
+    console.log(`  ✓ póster → ${base}_poster.png\n`);
+  };
+
+  // Video con varios hilos: cada hilo arma su copia de la escena, así que aquí no se construye.
+  if (args.frame == null && !args.stills && jobs > 1) {
+    const spec = {
+      options: sceneOptions,
+      theme: args.theme || config.theme || 'noche', themes: config.themes,
+      template: args.template || config.template || 'clasico', templates: config.templates,
+    };
+    report(await encodeVideoParallel(spec, { out, fps, jobs, onFrame }), `, ${jobs} hilos`);
+    return;
+  }
+
+  const scene = await createScene({ ...sceneOptions, theme, template });
   const { canvas, duration, W, H } = scene;
 
   if (args.frame != null) {
@@ -263,19 +293,5 @@ async function main() {
     return;
   }
 
-  const out = `${base}.mp4`;
-  const started = Date.now();
-  const { poster } = await encodeVideo(scene, {
-    out, fps,
-    onFrame: (f, total) => {
-      if (f % 15 !== 1 && f !== total) return;
-      const pct = f / total;
-      const bar = '█'.repeat(Math.round(pct * 28)).padEnd(28, '░');
-      process.stdout.write(`\r  ${amber(bar)} ${String(Math.round(pct * 100)).padStart(3)}%  ${f}/${total} cuadros`);
-    },
-  });
-  fs.writeFileSync(`${base}_poster.png`, poster);
-  const secs = ((Date.now() - started) / 1000).toFixed(0);
-  console.log(`\n\n  ✓ video  → ${out}  ${dim(`(${duration.toFixed(1)} s, ${W}×${H}, ${fps} fps, render en ${secs} s)`)}`);
-  console.log(`  ✓ póster → ${base}_poster.png\n`);
+  report(await encodeVideo(scene, { out, fps, onFrame }), '');
 }

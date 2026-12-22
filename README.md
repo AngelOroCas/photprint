@@ -157,6 +157,7 @@ Con `--me` (o `"me"` en la configuración), una foto con personas en primer plan
 | `--duration <seg>` | automático | duración total objetivo, con la portada y los datos incluidos (unos 17 s en un año con viajes) |
 | `--fps <n>` | 30 | |
 | `--scale <f>` | 1 | `0.5` = borrador rápido a media resolución |
+| `--jobs <n>` | auto | hilos que dibujan cuadros en paralelo (por defecto tus núcleos menos dos, máximo 6); `1` = sin paralelismo. También `"jobs"` en la configuración |
 | `--title <txt>` | el periodo | título grande |
 | `--credit <txt>` | `github.com/AngelOroCas/photprint` | marca de agua que aparece en el cierre; `--credit ""` la quita |
 | `--lang es\|en` | `es` | idioma de los textos del video |
@@ -232,7 +233,8 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 | [`src/period.mjs`](src/period.mjs) | periodos y formato de fechas |
 | [`src/themes.mjs`](src/themes.mjs) | temas y plantillas |
 | [`src/scene.mjs`](src/scene.mjs) | la escena: una función determinista `draw(t)` que pinta el cuadro del segundo `t` |
-| [`src/render.mjs`](src/render.mjs) | codifica los cuadros con ffmpeg: H.264 con color BT.709, y el `.mp4` solo aparece si el render terminó bien |
+| [`src/render.mjs`](src/render.mjs) | codifica los cuadros con ffmpeg: H.264 con color BT.709, y el `.mp4` solo aparece si el render terminó bien. Con `--jobs` mayor que 1 reparte los cuadros entre hilos |
+| [`src/render-worker.mjs`](src/render-worker.mjs) | un hilo de render: arma su copia de la escena y dibuja los cuadros que le piden |
 | [`src/demo.mjs`](src/demo.mjs) | la biblioteca sintética de `--demo` |
 | [`src/geo.mjs`](src/geo.mjs) | geometría esférica y easing |
 | [`scripts/bench.mjs`](scripts/bench.mjs) | mide ms por cuadro y saca un hash por escena, para comprobar que una optimización no cambió el dibujo |
@@ -240,7 +242,7 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 1. **Extracción.** Una consulta de solo lectura por periodo. Las horas se manejan como "hora de pared" de donde se tomó cada foto.
 2. **Paradas.** Agrupación espacial por radio (automático: amplio para un año, de barrio para una ciudad) y luego rachas cronológicas. Las fotos sueltas (la ventanilla del avión) se descartan.
 3. **Nombres.** Ciudad más relevante y cercana según una base offline; a escala fina, el lugar más pequeño que cubre a la mayoría de las fotos según la jerarquía que guarda Fotos.
-4. **Render.** Proyección ortográfica con `d3-geo` sobre un canvas de Skia; cada cuadro se entrega crudo a ffmpeg.
+4. **Render.** Proyección ortográfica con `d3-geo` sobre un canvas de Skia; cada cuadro se entrega crudo a ffmpeg. Como `draw(t)` es determinista, los cuadros se dibujan en varios hilos y se entregan en orden: el video es el mismo que con un solo hilo.
 
 ## Limitaciones conocidas
 
@@ -261,7 +263,7 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 | Demasiadas o muy pocas paradas | Ajusta `--radius`, `--min-photos` o `--max-stops`. |
 | Sale una foto donde no estás tú | Usa `--me "<tu nombre en Fotos>"`; si aun así aparece, esa cara no está asignada a nadie en Fotos → Personas. |
 | Un lugar tiene un nombre raro | Añádelo a `rename` en tu configuración. |
-| Tarda mucho | Itera con `--stills --scale 0.5`; el render final con `--detail 2` puede tomar varios minutos. |
+| Tarda mucho | Itera con `--stills --scale 0.5`; el render final con `--detail 2` puede tomar varios minutos. Si la máquina se queda sin memoria, baja `--jobs`. |
 
 ## Créditos
 
