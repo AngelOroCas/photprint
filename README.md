@@ -238,6 +238,7 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 | [`src/demo.mjs`](src/demo.mjs) | la biblioteca sintética de `--demo` |
 | [`src/geo.mjs`](src/geo.mjs) | geometría esférica y easing |
 | [`scripts/bench.mjs`](scripts/bench.mjs) | mide ms por cuadro y saca un hash por escena, para comprobar que una optimización no cambió el dibujo |
+| [`scripts/check-order.mjs`](scripts/check-order.mjs) | comprueba que un cuadro sale igual sin importar qué cuadros se dibujaron antes, que es lo que necesita el render en paralelo |
 
 1. **Extracción.** Una consulta de solo lectura por periodo. Las horas se manejan como "hora de pared" de donde se tomó cada foto.
 2. **Paradas.** Agrupación espacial por radio (automático: amplio para un año, de barrio para una ciudad) y luego rachas cronológicas. Las fotos sueltas (la ventanilla del avión) se descartan.
