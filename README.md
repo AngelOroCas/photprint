@@ -219,6 +219,7 @@ Para afinar las fotos de una parada concreta sin afectar al resto, añade `stopR
 | `place` | nombre de la parada tal como sale en `--dry` (opcional) |
 | `on` | un día dentro de esa visita, `AAAA-MM-DD` (opcional; distingue visitas repetidas al mismo lugar) |
 | `avoidPairs` | descarta las fotos con exactamente dos personas |
+| `avoidPortraits` | descarta las fotos en las que sales tú: esa parada se cuenta solo con paisajes |
 | `preferGroups` | da prioridad a las fotos con tres o más personas en las que sales tú |
 | `preferSolo` | da prioridad a las fotos en las que sales solo tú |
 

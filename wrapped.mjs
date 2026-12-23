@@ -163,6 +163,7 @@ async function main() {
       for (const p of s.photos) {
         const n = p.faces || 0;
         if (rule.avoidPairs && n === 2) { p.skipCard = true; pairs++; }
+        if (rule.avoidPortraits && p.me) p.skipCard = true;
         if (rule.preferGroups && n >= 3 && p.me) { p.cardBoost = 3; groups++; }
         if (rule.preferSolo && n === 1 && p.me) p.cardBoost = 3;
       }
