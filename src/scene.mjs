@@ -21,7 +21,7 @@ const R_FLAT = 60000; // a partir de aquí la esfera ya es "plana": se evita dib
 
 const T = {
   es: {
-    stop: 'PARADA', gps: 'CON GPS', radius: 'RADIO DE PARADA', chapter: 'VIAJE', back: 'DE VUELTA', photos: 'FOTOS', days: 'DÍAS', day: 'DÍA', transit: 'EN TRÁNSITO',
+    stop: 'PARADA', sun: 'SOL', gps: 'CON GPS', radius: 'RADIO DE PARADA', chapter: 'VIAJE', back: 'DE VUELTA', photos: 'FOTOS', days: 'DÍAS', day: 'DÍA', transit: 'EN TRÁNSITO',
     footprint: 'HUELLA', coords: 'COORDENADAS', stops: 'PARADAS', spot: 'LOCALIDAD',
     km: 'KM RECORRIDOS', laps: 'VUELTAS AL MUNDO', countries: 'PAÍSES', country: 'PAÍS', places: 'LUGARES', place: 'LUGAR',
     away: 'DÍAS DE VIAJE', far: 'MÁS LEJOS DE CASA', busiest: 'DÍA MÁS FOTOGRAFIADO',
@@ -29,7 +29,7 @@ const T = {
     sig: 'PHOTPRINT · DIBUJADO CON LA METADATA DE MIS FOTOS',
   },
   en: {
-    stop: 'STOP', gps: 'GEOTAGGED', radius: 'STOP RADIUS', chapter: 'TRIP', back: 'BACK AGAIN', photos: 'PHOTOS', days: 'DAYS', day: 'DAY', transit: 'IN TRANSIT',
+    stop: 'STOP', sun: 'SUN', gps: 'GEOTAGGED', radius: 'STOP RADIUS', chapter: 'TRIP', back: 'BACK AGAIN', photos: 'PHOTOS', days: 'DAYS', day: 'DAY', transit: 'IN TRANSIT',
     footprint: 'FOOTPRINT', coords: 'COORDINATES', stops: 'STOPS', spot: 'SPOT',
     km: 'KM TRAVELED', laps: 'TIMES AROUND EARTH', countries: 'COUNTRIES', country: 'COUNTRY', places: 'PLACES', place: 'PLACE',
     away: 'DAYS AWAY', far: 'FARTHEST FROM HOME', busiest: 'MOST PHOTOGRAPHED DAY',
@@ -313,6 +313,38 @@ async function loadRelief() {
   } catch { return null; }
 }
 
+// Altura del sol sobre el horizonte (grados) en un instante y lugar. Fórmulas de baja precisión del
+// Astronomical Almanac: sobra para saber si era mediodía, hora dorada o de noche.
+function sunElevation(utcMs, lat, lon) {
+  const d = (utcMs / 1000 - 946728000) / 86400;
+  const g = rad(357.528 + 0.9856003 * d), L = 280.46 + 0.9856474 * d;
+  const lam = rad(L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)), eps = rad(23.439 - 4e-7 * d);
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lam)), ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+  const H = rad((18.697374558 + 24.06570982441908 * d) * 15 + lon) - ra;
+  return deg(Math.asin(Math.sin(rad(lat)) * Math.sin(dec) + Math.cos(rad(lat)) * Math.cos(dec) * Math.cos(H)));
+}
+
+// Lo que se puede medir en la propia imagen: histograma de luz (32 tramos, 0..1) y sus cinco colores dominantes.
+function analyze(cv) {
+  const N = 64, t = createCanvas(N, N), x = t.getContext('2d');
+  x.drawImage(cv, 0, 0, N, N);
+  const d = x.getImageData(0, 0, N, N).data;
+  const hist = new Array(32).fill(0), cube = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    hist[Math.min(31, Math.floor((0.2126 * r + 0.7152 * g + 0.0722 * b) / 8))]++;
+    const k = (r >> 6) * 16 + (g >> 6) * 4 + (b >> 6);
+    const c = cube.get(k) || cube.set(k, [0, 0, 0, 0]).get(k);
+    c[0] += r; c[1] += g; c[2] += b; c[3]++;
+  }
+  // el pico se recorta un poco para que un cielo liso no aplaste el resto de la curva
+  const top = [...hist].sort((a, b) => b - a)[2] || 1;
+  const palette = [...cube.values()].sort((a, b) => b[3] - a[3]).slice(0, 5)
+    .map((c) => [c[0] / c[3], c[1] / c[3], c[2] / c[3]].map(Math.round))
+    .sort((a, b) => luminance(a) - luminance(b));
+  return { hist: hist.map((v) => Math.min(1, v / top)), palette };
+}
+
 // El color de cada barra del histograma: el tono dominante de la mejor foto de ese día (o semana).
 async function binColors(stops, library, period, binDays, n, bg, text) {
   const best = new Array(n).fill(null);
@@ -359,12 +391,12 @@ async function bestCard(photos, library, used, apartMs = 0, minSide = 640, mix =
       if (tooDark(cv)) { dark ||= { p, cv }; continue; }
       used.set(p.uuid, p.localMs);
       mix?.took(kindOf(p));
-      cv.geo = { lon: p.lon, lat: p.lat }; cv.uuid = p.uuid; cv.localMs = p.localMs;
+      cv.geo = { lon: p.lon, lat: p.lat }; cv.uuid = p.uuid; cv.localMs = p.localMs; cv.utcMs = p.utcMs;
       return cv;
     } catch {}
   }
   // si todo lo que hay es oscuro, mejor eso que nada
-  if (dark) { used.set(dark.p.uuid, dark.p.localMs); mix?.took(kindOf(dark.p)); dark.cv.geo = { lon: dark.p.lon, lat: dark.p.lat }; dark.cv.uuid = dark.p.uuid; dark.cv.localMs = dark.p.localMs; return dark.cv; }
+  if (dark) { used.set(dark.p.uuid, dark.p.localMs); mix?.took(kindOf(dark.p)); dark.cv.geo = { lon: dark.p.lon, lat: dark.p.lat }; dark.cv.uuid = dark.p.uuid; dark.cv.localMs = dark.p.localMs; dark.cv.utcMs = dark.p.utcMs; return dark.cv; }
   return null;
 }
 
@@ -554,9 +586,15 @@ export async function createScene({
       const e = exif.get(c.uuid);
       if (!e || !e.ap) continue;
       const d = new Date(c.localMs), two = (v) => String(v).padStart(2, '0');
+      // exposición de la escena a ISO 100: 15 es sol pleno, 3 una calle de noche
+      const ev = e.sh && e.iso ? Math.log2((e.ap * e.ap) / e.sh) - Math.log2(e.iso / 100) : null;
+      const sun = c.utcMs && c.geo ? Math.round(sunElevation(c.utcMs, c.geo.lat, c.geo.lon)) : null;
       c.exif = [
-        [`${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`, e.f35 ? `${Math.round(e.f35)} MM` : null, `F${e.ap.toFixed(1)}`].filter(Boolean).join(' · '),
+        [`${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`, ev != null ? `EV ${Math.round(ev)}` : `F${e.ap.toFixed(1)}`, sun != null ? `${L.sun} ${sun > 0 ? '+' : ''}${sun}°` : null].filter(Boolean).join('  '),
       ];
+      // el lente como lo nombra el teléfono: 1× es el angular principal (24 mm equivalentes)
+      if (e.f35) { const z = e.f35 / 24; c.lens = `${z < 0.75 ? '0.5' : z < 1.2 ? '1' : +z.toFixed(1)}×`; }
+      Object.assign(c, analyze(c));
     }
   }
   // reloj de cada parada: a qué hora del día se tomaron sus fotos
@@ -1453,7 +1491,7 @@ export async function createScene({
     if (wide && !large) { ctx.restore(); return; }
     // cartas: máximo 3 a la vista; con más localidades, las nuevas reemplazan a las viejas
     const ficha = !large && cards.some((c) => c?.exif);
-    const cw = large ? 296 : 204, ch = large ? 300 : ficha ? 198 : bh, gap = large ? 36 : 24;
+    const cw = large ? 296 : 204, ch = large ? 300 : ficha ? 172 : bh, gap = large ? 36 : 24;
     const x1 = large ? M : M + 230 + 36;
     let lastShown = -1;
     cards.forEach((_, i) => { if (done || ts >= seg.cardAt[i]) lastShown = i; });
@@ -1465,7 +1503,16 @@ export async function createScene({
       card(img, x1 + cw / 2 + slot * (cw + gap), by + ch / 2 + [4, -6, 2][slot], cw, ch, rot, a, { from: originOf(img, proj, done) });
       if (ficha && img?.exif) {
         const fa = clamp((a - 0.75) / 0.25), fx = x1 + slot * (cw + gap) + 2;
-        img.exif.forEach((ln, j) => text(ln, fx, by + ch + 34 + j * 24, { font: MONO(17), color: soft(0.6), alpha: fa, maxW: cw + gap - 6 }));
+        // franja de análisis: histograma de luz, paleta y lente
+        const sy = by + ch + 12, sh = 22;
+        ctx.save(); ctx.globalAlpha *= fa;
+        ctx.fillStyle = ink(0.55);
+        img.hist.forEach((v, k) => { const hh = Math.max(1, v * sh); ctx.fillRect(fx + k * 2.8, sy + sh - hh, 2, hh); });
+        ctx.fillStyle = ink(0.3); ctx.fillRect(fx, sy + sh + 1, 32 * 2.8 - 0.8, 1);
+        img.palette.forEach((c, k) => { ctx.fillStyle = rgba(c, 1); ctx.fillRect(fx + 96 + k * 11, sy, 9, sh); });
+        ctx.restore();
+        if (img.lens) text(img.lens, fx + cw - 4, sy + sh - 3, { font: MONO(17, 500), color: soft(0.7), align: 'right', alpha: fa });
+        img.exif.forEach((ln, j) => text(ln, fx, sy + sh + 24 + j * 24, { font: MONO(17), color: soft(0.6), alpha: fa, maxW: cw + gap - 8 }));
       }
     });
     ctx.restore();

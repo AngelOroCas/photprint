@@ -63,6 +63,7 @@ export function extractPhotos(library, period) {
     photos.push({
       uuid: r.uuid,
       localMs,
+      utcMs: (r.ts + APPLE_EPOCH) * 1000, // instante real: para calcular la posición del sol
       day,
       geo,
       lat: geo ? r.lat : null,

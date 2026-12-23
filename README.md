@@ -203,7 +203,7 @@ Un tema propio hereda de `base` y sobreescribe lo que quieras; las claves dispon
 
 Además de la huella y los kilómetros, el video dibuja con la metadata de las propias fotos:
 
-- **Ficha técnica** bajo cada foto: hora local, focal equivalente y apertura.
+- **Ficha de análisis** bajo cada foto: su histograma de luz, sus cinco colores dominantes, el lente (`0.5×`, `1×`, `5×`) y una línea con la hora local, el valor de exposición (EV: 15 es sol pleno, 3 una calle de noche) y la altura del sol sobre el horizonte en ese instante y lugar.
 - **Histograma cromático**: cada barra de la cabecera lleva el color dominante de la mejor foto de ese día, y en el cierre el periodo entero queda como un código de barras.
 - **Reloj de cada parada**: un dial de 24 horas (medianoche arriba) con la hora a la que fotografiaste ahí.
 - **Relieve de fotos**: curvas de nivel de la densidad de fotos en la huella de cada parada (y sobre el mapa cuando el encuadre está cerca), como un mapa topográfico donde las cumbres son los sitios en que más fotografiaste.
