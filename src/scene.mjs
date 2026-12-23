@@ -835,7 +835,8 @@ export async function createScene({
     // más cerca de lo que el dato resuelve se desvanece: una mancha borrosa no es relieve
     const cellPx = (R * Math.PI) / 180 / relief.ppd, fadeNear = cellPx < 26 ? 1 - 0.5 * clamp((cellPx - 7) / 19) : 0.5 * (1 - clamp((cellPx - 26) / 44));
     if (fadeNear <= 0) return false;
-    const A = (TH.relief ?? (TH.dark ? 0.6 : 0.34)) * 255 * fadeNear, lit = TH.dark ? TH.text : [255, 255, 255];
+    // el sombreado continuo queda de fondo, tenue: el relieve lo dibuja la trama de puntos
+    const A = (TH.relief ?? (TH.dark ? 0.6 : 0.34)) * 0.4 * 255 * fadeNear, lit = TH.dark ? TH.text : [255, 255, 255];
     // por debajo del panel de texto el mapa queda tapado: no hace falta calcularlo
     const yMax = Math.min(RH, Math.ceil(Math.min(cy + R, cam.seg.type === 'dwell' || cam.seg.type === 'hop' ? 1150 : H) / 4));
     const yMin = Math.max(0, Math.floor((cy - R) / 4));
@@ -863,6 +864,47 @@ export async function createScene({
     }
     reliefCx.putImageData(reliefIm, 0, 0);
     return true;
+  }
+
+  // Relieve muestreado: una trama de puntos fija en pantalla; cada punto lee la altura del terreno
+  // que tiene debajo y crece con ella. No pretende precisión: cordilleras densas, llanuras apenas punteadas.
+  function reliefAt(lon, lat) {
+    const { w, h, ppd, shade, high } = relief;
+    const fx = (((lon + 180) % 360) + 360) % 360 * ppd - 0.5, fy = clamp((90 - lat) * ppd - 0.5, 0, h - 1.001);
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const xa = (x0 + w) % w, xb = (x0 + 1 + w) % w, r0 = y0 * w, r1 = (y0 + 1) * w;
+    const hg = (high[r0 + xa] * (1 - tx) + high[r0 + xb] * tx) * (1 - ty) + (high[r1 + xa] * (1 - tx) + high[r1 + xb] * tx) * ty;
+    if (hg <= 0.004) return null;
+    return [hg, (shade[r0 + xa] * (1 - tx) + shade[r0 + xb] * tx) * (1 - ty) + (shade[r1 + xa] * (1 - tx) + shade[r1 + xb] * tx) * ty];
+  }
+  function halftone(cam) {
+    const { cx, cy, R } = cam, STEP = 13;
+    const p0 = rad(cam.lat), s0 = Math.sin(p0), c0 = Math.cos(p0);
+    const yMax = Math.min(cy + R, cam.seg.type === 'dwell' || cam.seg.type === 'hop' ? 1150 : H), yMin = Math.max(0, cy - R);
+    // de lejos la trama se afina para que el globo no quede hecho de cuatro puntos
+    const k = clamp(R / 900, 0.55, 1), step = STEP * k;
+    const buckets = [[], [], [], []];
+    let row = 0;
+    for (let y = yMin + step / 2; y < yMax; y += step * 0.866, row++) {
+      const Y = (cy - y) / R;
+      for (let x = (row % 2) * step / 2; x < W; x += step) {
+        const X = (x - cx) / R, q = 1 - X * X - Y * Y;
+        if (q <= 0.02) continue;
+        const Zc = Math.sqrt(q);
+        const r = reliefAt(cam.lon + deg(Math.atan2(X, Zc * c0 - Y * s0)), deg(Math.asin(clamp(Zc * s0 + Y * c0, -1, 1))));
+        if (!r) continue;
+        const rad2 = (0.55 + 4.6 * r[0] ** 1.25) * k * (0.5 + 0.5 * Zc);
+        buckets[Math.min(3, Math.floor(r[1] * 4))].push(x, y, rad2);
+      }
+    }
+    const lit = TH.dark ? TH.text : TH.text;
+    buckets.forEach((b, i) => {
+      if (!b.length) return;
+      ctx.beginPath();
+      for (let j = 0; j < b.length; j += 3) { ctx.moveTo(b[j] + b[j + 2], b[j + 1]); ctx.arc(b[j], b[j + 1], b[j + 2], 0, 7); }
+      ctx.fillStyle = rgba(lit, (TH.dark ? [0.2, 0.34, 0.52, 0.74] : [0.5, 0.36, 0.24, 0.14])[i]);
+      ctx.fill();
+    });
   }
 
   function drawGlobe(cam, proj, t) {
@@ -910,11 +952,11 @@ export async function createScene({
     const near = reach < 0.57 ? (g) => cullOf(g)(cam.lon, cam.lat, Math.asin(reach)) : (g) => g;
     ctx.beginPath(); path(near(detail.landAt ? detail.landAt(cam.lon, cam.lat) : detail.land));
     ctx.fillStyle = TH.land; ctx.fill();
-    if (relief && reliefLayer(cam)) {
-      // el sombreado solo cae sobre la tierra: se recorta con la misma costa
+    if (relief) {
+      // el relieve solo cae sobre la tierra: se recorta con la misma costa
       ctx.save(); ctx.clip();
-      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(reliefCv, 0, 0, W, H);
+      if (reliefLayer(cam)) { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(reliefCv, 0, 0, W, H); }
+      halftone(cam);
       ctx.restore();
     }
     ctx.strokeStyle = TH.coast; ctx.lineWidth = 1.3; ctx.stroke();
@@ -922,7 +964,7 @@ export async function createScene({
     ctx.strokeStyle = TH.border; ctx.lineWidth = 1; ctx.stroke();
 
     // textura de puntos (solo de lejos)
-    const da = clamp((2000 - R) / 1000);
+    const da = relief ? 0 : clamp((2000 - R) / 1000);
     if (da > 0) {
       const sz = 2.1 * Math.sqrt(R / 400);
       ctx.fillStyle = TH.dots;
