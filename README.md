@@ -3,12 +3,12 @@
 **Tu año en coordenadas.** Un "wrapped" en video generado a partir de la metadata de tu biblioteca de Fotos de macOS: un globo terráqueo que salta de lugar en lugar siguiendo dónde tomaste tus fotos. Es mitad álbum y mitad proyecto de datos: mapas con curvas de nivel, la huella de cada ciudad, el color de cada día y la ficha técnica de cada foto, todo dibujado a partir de lo que tu biblioteca ya guarda.
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Un tramo del video: el título de un viaje, el salto sobre el globo y la llegada a una parada con sus fotos" width="300">
+  <img src="docs/demo.gif" alt="Un tramo del video: el globo al empezar el recorrido, el título de un viaje, la llegada a una parada con sus fotos y su ficha, y el salto al siguiente país" width="300">
 </p>
 
-![Cinco momentos del video: la portada en mosaico, un dato con su foto, el título de un viaje, una parada con su huella y sus fotos, y el cierre con el código de barras del año](docs/recorrido.jpg)
+![Seis momentos del video: la portada en mosaico, un dato con su foto, el título de un viaje, una parada con su huella, sus fotos y la ficha de cada una, el cierre con el código de barras del año y la pantalla de créditos](docs/recorrido.jpg)
 
-*Las imágenes de esta página salen de `--demo`, una biblioteca sintética: ninguna es una foto real.*
+*Las imágenes de esta página salen de `--demo`, una biblioteca sintética: ninguna es una foto real. Se regeneran con `node scripts/capturas.mjs`.*
 
 Corres un comando y obtienes un MP4 vertical (1080×1920, H.264, 30 fps) listo para Instagram Reels / Stories, un póster PNG y los datos en JSON.
 
@@ -215,6 +215,8 @@ cp photprint.config.example.json photprint.config.json
 }
 ```
 
+También puedes fijar ahí `"library"`, `"out"`, `"radius"`, `"minPhotos"`, `"maxStops"` y `"duration"`, que equivalen a las opciones del mismo nombre.
+
 Un tema propio hereda de `base` y sobreescribe lo que quieras; las claves disponibles están en [`src/themes.mjs`](src/themes.mjs) (`bg`, `text`, `accent`, `hot`, `ocean`, `land`, `coast`, …; añade `"mono": true` para títulos monoespaciados). Una plantilla combina `footprint` (`box`, `wide`, `none`) y `cards` (`small`, `large`, `none`).
 
 ## Los datos en pantalla
@@ -299,9 +301,10 @@ Las fotos preferidas se toman de momentos distintos (al menos 10 minutos entre s
 | [`data/relief.png`](data/relief.png) | elevación mundial a 0.1°, de la que salen las curvas de nivel |
 | [`scripts/build-relief.mjs`](scripts/build-relief.mjs) | regenera ese archivo a partir de ETOPO |
 | [`src/render.mjs`](src/render.mjs) | codifica los cuadros con ffmpeg: H.264 con color BT.709, y el `.mp4` solo aparece si el render terminó bien |
-| [`src/demo.mjs`](src/demo.mjs) | la biblioteca sintética de `--demo` |
+| [`src/demo.mjs`](src/demo.mjs) | la biblioteca sintética de `--demo`: fotos pintadas, lugares conocidos y ajustes de cámara inventados |
 | [`src/geo.mjs`](src/geo.mjs) | geometría esférica y easing |
 | [`scripts/bench.mjs`](scripts/bench.mjs) | mide ms por cuadro y saca un hash por escena, para comprobar que una optimización no cambió el dibujo |
+| [`scripts/capturas.mjs`](scripts/capturas.mjs) | regenera las imágenes de `docs/` que salen en esta página |
 
 1. **Extracción.** Una consulta de solo lectura por periodo. Las horas se manejan como "hora de pared" de donde se tomó cada foto.
 2. **Paradas.** Agrupación espacial por radio (automático: amplio para un año, de barrio para una ciudad) y luego rachas cronológicas. Las fotos sueltas (la ventanilla del avión) se descartan.
