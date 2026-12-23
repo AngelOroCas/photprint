@@ -4,8 +4,12 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=24" },
-  "os": ["darwin"],
+  "engines": {
+    "node": ">=24"
+  },
+  "os": [
+    "darwin"
+  ],
   "description": "Tu año en coordenadas: un wrapped en video generado desde la metadata de tu biblioteca de Fotos",
   "bin": {
     "photprint": "./wrapped.mjs"
@@ -18,6 +22,7 @@
   "dependencies": {
     "@fontsource/instrument-serif": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
     "@napi-rs/canvas": "^1.2.1",
     "all-the-cities": "^3.1.0",
     "bplist-parser": "^0.9.0",

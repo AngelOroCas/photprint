@@ -119,7 +119,7 @@ node wrapped.mjs --year 2025                          # 3. render final (unos mi
 | --- | --- |
 | `noche` | azul noche, ámbar y crema (por defecto) |
 | `papel` | atlas impreso: papel, tinta, bermellón y mar azul |
-| `misterio` | penumbra con grano y viñeta; el acento y el halo del globo toman el color dominante de tus fotos de cada lugar |
+| `misterio` | penumbra con grano y viñeta, títulos en grotesca técnica (Space Grotesk); el acento y el halo del globo toman el color dominante de tus fotos de cada lugar |
 | `terminal` | fósforo verde, todo monoespaciado |
 | `atardecer` | ciruela, coral y oro |
 

@@ -3,6 +3,8 @@
 // o defínelo en photprint.config.json bajo "themes" / "templates".
 
 const SERIF = (px, italic) => `${italic ? 'italic ' : ''}${px}px PPSerif, Didot, Georgia, serif`;
+// grotesca geométrica: más técnica que la serif; ligera en los tamaños grandes, media en los pequeños
+const GROTESK = (px) => `${px >= 140 ? 300 : 500} ${Math.round(px * 0.74)}px PPGrotesk, 'Helvetica Neue', Helvetica, sans-serif`;
 const MONO_TITLE = (px) => `700 ${Math.round(px * 0.62)}px PPMono, Menlo, monospace`;
 
 export const THEMES = {
@@ -49,7 +51,7 @@ export const THEMES = {
     ocean: ['#0f1722', '#04060a'], land: '#151d28',
     coast: 'rgba(170,190,210,0.3)', border: 'rgba(170,190,210,0.1)', grat: 'rgba(150,170,200,0.05)',
     dots: '#52647a', atmo: [86, 112, 148], limb: [1, 2, 4, 0.72], stars: true,
-    cardFrame: '#e9e2d3', title: SERIF,
+    cardFrame: '#e9e2d3', title: GROTESK,
     tint: true, grain: 0.11, vignette: 0.42,
   },
 };

@@ -42,6 +42,9 @@ function registerFonts() {
   const f = (pkg, file) => require.resolve(`@fontsource/${pkg}/files/${file}`);
   GlobalFonts.registerFromPath(f('instrument-serif', 'instrument-serif-latin-400-normal.woff2'), 'PPSerif');
   GlobalFonts.registerFromPath(f('instrument-serif', 'instrument-serif-latin-400-italic.woff2'), 'PPSerif');
+  for (const w of [300, 500]) {
+    GlobalFonts.registerFromPath(f('space-grotesk', `space-grotesk-latin-${w}-normal.woff2`), 'PPGrotesk');
+  }
   for (const w of [400, 500, 700]) {
     GlobalFonts.registerFromPath(f('jetbrains-mono', `jetbrains-mono-latin-${w}-normal.woff2`), 'PPMono');
   }
@@ -1548,12 +1551,15 @@ export async function createScene({
     ctx.save(); ctx.globalAlpha = a; ctx.translate(0, 62);
     text(period.title, M - 6, 1118, { font: TITLE(150, true), maxW: 600 });
     text(period.subtitle, W - M, 1118, { font: MONO(19, 700), color: acc(1), ls: 3, align: 'right', maxW: 330 });
+    const BAR = binColor ? 112 : 0;
     if (binColor) {
       // el periodo entero como código de barras: una franja por día (o semana) con fotos
       const bw = (W - 2 * M) / bins.length, shown = bins.length * easeOut(clamp((ts - 1.4) / 1.6));
       for (let i = 0; i < shown; i++) {
         if (!bins[i]) continue;
-        ctx.fillStyle = rgba(binColor[i], 1); ctx.fillRect(M + i * bw, 1142, Math.max(1, bw - 0.4), 16);
+        // cada franja crece al aparecer
+        const hh = BAR * easeOut(clamp(shown - i, 0, 12) / 12);
+        ctx.fillStyle = rgba(binColor[i], 1); ctx.fillRect(M + i * bw, 1150 + BAR - hh, Math.max(1, bw - 0.4), hh);
       }
     } else { ctx.fillStyle = ink(0.25); ctx.fillRect(M, 1150, W - 2 * M, 1); }
     const cells = [
@@ -1569,7 +1575,7 @@ export async function createScene({
     cells.forEach(([val, fmt, label], i) => {
       const col = i % 3, row = Math.floor(i / 3);
       const ca = clamp((ts - 1.8 - i * 0.16) / 0.5);
-      const x = M + col * 325, y = 1248 + row * 150;
+      const x = M + col * 325, y = (BAR ? 1356 : 1248) + row * (BAR ? 132 : 150);
       text(fmt(val * easeOut(clamp((ts - 1.8 - i * 0.16) / 1.3))), x - 2, y, { font: TITLE(84), alpha: ca, maxW: 300 });
       text(label, x, y + 36, { font: MONO(19, 500), color: soft(0.55), ls: 2, alpha: ca });
     });
