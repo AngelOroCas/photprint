@@ -256,7 +256,7 @@ function tintOf(imgs, bg) {
 async function bestCard(photos, library, used, apartMs = 0, minSide = 640, mix = null) {
   // apartMs: separación mínima respecto a fotos ya elegidas, para no repetir la misma escena
   const far = (p) => !apartMs || [...used.values()].every((t) => Math.abs(t - p.localMs) > apartMs);
-  const pool = photos.filter((p) => !p.video && !p.shot && !p.skipCard && !used.has(p.uuid) && far(p)).sort((a, b) => b.score + (b.cardBoost || 0) - (a.score + (a.cardBoost || 0)));
+  const pool = photos.filter((p) => !p.video && !p.shot && !p.dull && !p.skipCard && !used.has(p.uuid) && far(p)).sort((a, b) => b.score + (b.cardBoost || 0) - (a.score + (a.cardBoost || 0)));
   const want = mix?.want();
   const ranked = want ? [...pool.filter((p) => kindOf(p) === want).slice(0, 8), ...pool.filter((p) => kindOf(p) !== want).slice(0, 8)] : pool.slice(0, 8);
   let dark = null;

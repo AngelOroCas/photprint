@@ -71,6 +71,8 @@ export function extractPhotos(library, period) {
       fav: !!r.fav,
       shot: !!r.shot,
       score: (r.fav ? 1 : 0) + (r.aes ?? 0) + 0.5 * (r.cur ?? 0),
+      // Fotos puntúa casi en cero los documentos, códigos y fotos fallidas: esas no van al video
+      dull: !r.fav && r.aes != null && r.aes < 0.2,
       moment: r.moment || null,
     });
   }
