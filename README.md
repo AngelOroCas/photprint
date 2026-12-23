@@ -160,7 +160,7 @@ Con `--me` (o `"me"` en la configuración), una foto con personas en primer plan
 | `--fps <n>` | 30 | |
 | `--scale <f>` | 1 | `0.5` = borrador rápido a media resolución |
 | `--title <txt>` | el periodo | título grande |
-| `--credit <txt>` | `github.com/AngelOroCas/photprint` | marca de agua que aparece en el cierre; `--credit ""` la quita |
+| `--credit <txt>` | `github.com/AngelOroCas/photprint` | marca de agua del cierre y pantalla final de créditos (logo de photprint, enlace al repositorio y las marcas de GitHub y Claude); `--credit ""` quita ambas |
 | `--lang es\|en` | `es` | idioma de los textos del video |
 | `--out <dir>` | `./out` | |
 | `--library <ruta>` | `~/Pictures/Photos Library.photoslibrary` | otra biblioteca |
@@ -305,6 +305,8 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 ## Datos
 
 La elevación de `data/relief.png` viene de [ETOPO](https://www.ncei.noaa.gov/products/etopo-global-relief-model) (NOAA NCEI), de dominio público, reducida a 0.1°. `scripts/build-relief.mjs` explica cómo regenerarla. Las costas y fronteras son de Natural Earth vía `world-atlas`.
+
+Las marcas de GitHub y Claude de la pantalla de créditos son de GitHub, Inc. y Anthropic, PBC; se usan solo para indicar dónde vive el código y con qué se hizo (trazados de Simple Icons, CC0).
 
 ## Licencia
 

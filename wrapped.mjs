@@ -269,6 +269,7 @@ async function main() {
         shot(sg.type === 'outro' ? sg.t1 - 0.05 : sg.t0 + (sg.t1 - sg.t0) * (sg.type === 'hop' ? 0.5 : 0.8), `${id}_${sg.type}.png`);
       }
     });
+    if (scene.posterTime < duration - 0.1) shot(duration - 0.05, 'zz_creditos.png');
     console.log(`  ${count} cuadros → ${dir}\n`);
     return;
   }

@@ -6,6 +6,8 @@ import { geoOrthographic, geoPath, geoGraticule, geoInterpolate, geoEquirectangu
 import { feature, mesh } from 'topojson-client';
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
 import { findDerivative, loadExif } from './extract.mjs';
+import { GITHUB_MARK, CLAUDE_MARK } from './logos.mjs';
+import { Path2D } from '@napi-rs/canvas';
 import {
   R_EARTH, rad, deg, haversine, centroid, clamp, lerp, easeInOut, easeOut, mulberry32, fmtCoord,
 } from './geo.mjs';
@@ -708,7 +710,9 @@ export async function createScene({
     tt += s.dur * k;
   }
   segments.push({ type: 'outro', t0: tt, t1: tt + OUTRO });
-  const duration = tt + OUTRO;
+  // pantalla de créditos: solo si hay marca de agua configurada
+  const END = credit ? 3.2 : 0;
+  const duration = tt + OUTRO + END;
   const hops = segments.filter((s) => s.type === 'hop');
 
   // cámara dentro de una estancia (incluye el paseo por localidades)
@@ -1548,6 +1552,35 @@ export async function createScene({
     ctx.restore();
   }
 
+  // Créditos a pantalla completa: la marca del proyecto, el repositorio, y dónde vive y con qué se hizo
+  const ghPath = new Path2D(GITHUB_MARK), clPath = new Path2D(CLAUDE_MARK);
+  function mark(p, cx, cy, size, color) {
+    ctx.save(); ctx.translate(cx - size / 2, cy - size / 2); ctx.scale(size / 24, size / 24);
+    ctx.fillStyle = color; ctx.fill(p); ctx.restore();
+  }
+  function endCard(ts) {
+    const a = clamp(ts / 0.7);
+    ctx.save();
+    ctx.fillStyle = BG(a); ctx.fillRect(0, 0, W, H);
+    const [name, link] = credit.includes('/') ? [credit.split('/').pop().toUpperCase(), credit] : [credit.toUpperCase(), ''];
+    // el logo: el disco a medias, como un planeta en cuarto creciente
+    const la = clamp((ts - 0.3) / 0.7), r = 74, ly = 700 + (1 - easeOut(la)) * 20;
+    ctx.globalAlpha = la;
+    ctx.beginPath(); ctx.arc(W / 2, ly, r, Math.PI / 2, -Math.PI / 2); ctx.fillStyle = acc(1); ctx.fill();
+    ctx.beginPath(); ctx.arc(W / 2, ly, r, 0, 7); ctx.strokeStyle = acc(1); ctx.lineWidth = 5; ctx.stroke();
+    text(name, W / 2 + 11, ly + 190, { font: MONO(64, 700), align: 'center', ls: 22 });
+    if (link) text(link, W / 2, ly + 262, { font: MONO(28), color: acc(1), align: 'center', ls: 1, alpha: clamp((ts - 0.7) / 0.6) });
+    // dónde vive el código y con qué se hizo
+    const ma = clamp((ts - 1.1) / 0.7), my = 1290;
+    ctx.globalAlpha = ma;
+    mark(ghPath, W / 2 - 150, my, 92, ink(1));
+    mark(clPath, W / 2 + 150, my, 92, ink(1));
+    text('+', W / 2, my + 14, { font: MONO(40), color: soft(0.6), align: 'center' });
+    text('GITHUB', W / 2 - 150, my + 96, { font: MONO(21, 500), color: soft(0.6), align: 'center', ls: 4 });
+    text('CLAUDE', W / 2 + 150, my + 96, { font: MONO(21, 500), color: soft(0.6), align: 'center', ls: 4 });
+    ctx.restore();
+  }
+
   // grano y viñeta: quitan el aire de gráfico de computadora
   const grains = TH.grain ? Array.from({ length: 4 }, () => {
     const g = createCanvas(360, 640), gx = g.getContext('2d'), im = gx.createImageData(360, 640);
@@ -1646,7 +1679,9 @@ export async function createScene({
   }
 
   function draw(time) {
-    const t = clamp(time, 0, duration - 1e-4);
+    const tAll = clamp(time, 0, duration - 1e-4);
+    // durante los créditos el fondo es el último cuadro del cierre
+    const t = Math.min(tAll, duration - END - 1e-4), tEnd = tAll - (duration - END);
     const cam = camera(t);
     const { seg, u, ts, dur } = cam;
     const proj = makeProj(cam);
@@ -1702,10 +1737,12 @@ export async function createScene({
       creditMark(ts);
     }
     // en la portada caería encima de las fotos, donde no se lee
-    finish(t);
-    if (seg.type === 'outro') text(L.sig, W / 2, 1846, { font: MONO(17), color: soft(0.28), align: 'center', ls: 3 });
+    if (END && tEnd > 0) endCard(tEnd);
+    finish(tAll);
+    if (seg.type === 'outro' && !(tEnd > 0.4)) text(L.sig, W / 2, 1846, { font: MONO(17), color: soft(0.28), align: 'center', ls: 3 });
   }
 
   // cover: identificadores de las fotos del mosaico, en orden de lectura (para poder vetar alguna)
-  return { canvas, draw, duration, segments, W: canvas.width, H: canvas.height, cover: coverTiles.map((c) => c.uuid) };
+  // posterTime: el cuadro que sirve de imagen fija (el cierre con los datos, no los créditos)
+  return { canvas, draw, duration, posterTime: duration - END - 0.05, segments, W: canvas.width, H: canvas.height, cover: coverTiles.map((c) => c.uuid) };
 }

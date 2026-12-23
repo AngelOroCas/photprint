@@ -33,8 +33,9 @@ export async function encodeVideo(scene, { out, fps = 30, onFrame = () => {} }) 
     scene.draw(f / fps);
     if (!ff.stdin.write(canvas.data())) await Promise.race([new Promise((r) => ff.stdin.once('drain', r)), done]);
     onFrame(f + 1, total);
-    if (f === total - 1) poster = canvas.toBuffer('image/png');
   }
+  // el póster es el cierre con los datos, no la pantalla de créditos que va después
+  if (!failure) { scene.draw(scene.posterTime ?? duration); poster = canvas.toBuffer('image/png'); }
   ff.stdin.end();
   await done;
   if (failure) {
