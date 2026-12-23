@@ -209,7 +209,7 @@ Además de la huella y los kilómetros, el video dibuja con la metadata de las p
 - **Relieve de fotos**: curvas de nivel de la densidad de fotos en la huella de cada parada (y sobre el mapa cuando el encuadre está cerca), como un mapa topográfico donde las cumbres son los sitios en que más fotografiaste.
 - **Torres**: sobre el globo, cada lugar visitado levanta una aguja proporcional a sus fotos.
 - **Instrumentos de mapa**: grados de latitud y longitud en los bordes y una barra de escala en cada parada.
-- **Orografía muestreada**: la tierra se dibuja como una trama de puntos en la que cada punto crece con la altura real del terreno (cordilleras densas, llanuras apenas punteadas), sobre un sombreado tenue. No busca precisión: el dato resuelve unos 11 km.
+- **Orografía en curvas de nivel**: la tierra lleva isolíneas de altitud trazadas con líneas nítidas, como un mapa topográfico (cada 1000 m de lejos; cada 500, 250 y 125 m al acercarse). No busca precisión: el dato resuelve unos 11 km.
 - **Nota de método** al empezar el recorrido: cuántas fotos, cuántas con GPS y el radio con el que se agrupan las paradas.
 
 Si la biblioteca no guarda un dato (por ejemplo, fotos sin ajustes de cámara), esa pieza no se dibuja.

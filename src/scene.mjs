@@ -295,8 +295,8 @@ function reliefOf(pts, half) {
   });
 }
 
-// Orografía: elevación mundial a 0.1° (data/relief.png, de ETOPO) convertida en sombreado de laderas.
-// Devuelve { w, h, shade (0 sombra · 0.5 llano · 1 ladera iluminada), high (0..1 altura) } o null si falta el archivo.
+// Orografía: elevación mundial a 0.1° (data/relief.png, de ETOPO). Devuelve { w, h, ppd, el (metros, 0 en el mar) }
+// o null si falta el archivo.
 async function loadRelief() {
   try {
     const img = await loadImage(new URL('../data/relief.png', import.meta.url).pathname.replace(/%20/g, ' '));
@@ -304,22 +304,9 @@ async function loadRelief() {
     const cv = createCanvas(w, h), cx = cv.getContext('2d');
     cx.drawImage(img, 0, 0);
     const d = cx.getImageData(0, 0, w, h).data;
-    const el = new Float32Array(w * h), high = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) { const v = d[i * 4] / 255; el[i] = v * v * 9000; high[i] = d[i * 4] ? Math.max(v, 0.02) : 0; }
-    const shade = new Float32Array(w * h).fill(0.5);
-    // luz desde el noroeste, a 45°; el relieve se exagera porque cada celda promedia ~11 km
-    const ppd = w / 360, Z = 9, lx = -0.5, ly = 0.5, lz = 0.7071;
-    for (let y = 1; y < h - 1; y++) {
-      const dy = 110570 / ppd, dx = dy * Math.max(0.15, Math.cos(rad(90 - (y + 0.5) / ppd)));
-      for (let x = 0; x < w; x++) {
-        const xl = (x + w - 1) % w, xr = (x + 1) % w;
-        const gx = ((el[y * w + xr] - el[y * w + xl]) / (2 * dx)) * Z;   // hacia el este
-        const gy = ((el[(y - 1) * w + x] - el[(y + 1) * w + x]) / (2 * dy)) * Z; // hacia el norte
-        const n = Math.hypot(gx, gy, 1);
-        shade[y * w + x] = clamp(0.5 + ((-gx * lx - gy * ly + lz) / n - lz) * 1.6);
-      }
-    }
-    return { w, h, ppd, shade, high };
+    const el = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) { const v = d[i * 4] / 255; el[i] = v * v * 9000; }
+    return { w, h, ppd: w / 360, el };
   } catch { return null; }
 }
 
@@ -825,86 +812,66 @@ export async function createScene({
     return cam;
   }
 
-  // Sombreado de relieve: se calcula a un cuarto de resolución deshaciendo la proyección píxel a píxel
-  const RW = W / 4, RH = H / 4;
-  const reliefCv = relief ? createCanvas(RW, RH) : null, reliefCx = reliefCv?.getContext('2d');
-  const reliefIm = reliefCx?.createImageData(RW, RH);
-  function reliefLayer(cam) {
-    const { cx, cy, R } = cam, d = reliefIm.data;
+  // Orografía en curvas de nivel: se lee la altura del terreno en una malla de pantalla y se trazan
+  // las isolíneas con líneas nítidas, como un mapa topográfico. No busca precisión (el dato resuelve ~11 km):
+  // de lejos solo las grandes cordilleras; al acercarse entran curvas más finas.
+  const CELL = 9, GW = Math.ceil(W / CELL) + 1, GH = Math.ceil(H / CELL) + 1;
+  const field = relief ? new Float32Array(GW * GH) : null;
+  function contours(cam) {
+    const { cx, cy, R } = cam, { w, h, ppd, el } = relief;
     const p0 = rad(cam.lat), s0 = Math.sin(p0), c0 = Math.cos(p0);
-    // más cerca de lo que el dato resuelve se desvanece: una mancha borrosa no es relieve
-    const cellPx = (R * Math.PI) / 180 / relief.ppd, fadeNear = cellPx < 26 ? 1 - 0.5 * clamp((cellPx - 7) / 19) : 0.5 * (1 - clamp((cellPx - 26) / 44));
-    if (fadeNear <= 0) return false;
-    // el sombreado continuo queda de fondo, tenue: el relieve lo dibuja la trama de puntos
-    const A = (TH.relief ?? (TH.dark ? 0.6 : 0.34)) * 0.4 * 255 * fadeNear, lit = TH.dark ? TH.text : [255, 255, 255];
-    // por debajo del panel de texto el mapa queda tapado: no hace falta calcularlo
-    const yMax = Math.min(RH, Math.ceil(Math.min(cy + R, cam.seg.type === 'dwell' || cam.seg.type === 'hop' ? 1150 : H) / 4));
-    const yMin = Math.max(0, Math.floor((cy - R) / 4));
-    d.fill(0);
-    const { w, h, ppd, shade, high } = relief;
-    for (let j = yMin; j < yMax; j++) {
-      const Y = (cy - (j * 4 + 2)) / R;
-      for (let i = 0; i < RW; i++) {
-        const X = (i * 4 + 2 - cx) / R, q = 1 - X * X - Y * Y;
-        if (q <= 0) continue;
-        const Zc = Math.sqrt(q);
-        const lat = Math.asin(clamp(Zc * s0 + Y * c0, -1, 1)), lon = cam.lon + deg(Math.atan2(X, Zc * c0 - Y * s0));
-        // muestreo bilineal
-        const fx = (((lon + 180) % 360) + 360) % 360 * ppd - 0.5, fy = clamp((90 - deg(lat)) * ppd - 0.5, 0, h - 1.001);
-        const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
-        const xa = (x0 + w) % w, xb = (x0 + 1 + w) % w, r0 = y0 * w, r1 = (y0 + 1) * w;
-        const hg = (high[r0 + xa] * (1 - tx) + high[r0 + xb] * tx) * (1 - ty) + (high[r1 + xa] * (1 - tx) + high[r1 + xb] * tx) * ty;
-        if (hg <= 0.004) continue;
-        const sh = (shade[r0 + xa] * (1 - tx) + shade[r0 + xb] * tx) * (1 - ty) + (shade[r1 + xa] * (1 - tx) + shade[r1 + xb] * tx) * ty;
-        // ladera iluminada aclara, ladera en sombra oscurece; la altura suma un velo claro
-        const v = (sh - 0.5) * 2 + hg * 0.55, o = (j * RW + i) * 4;
-        if (v >= 0) { d[o] = lit[0]; d[o + 1] = lit[1]; d[o + 2] = lit[2]; d[o + 3] = Math.min(255, v * A * Zc); }
-        else { d[o + 3] = Math.min(255, -v * A * 1.25); }
+    const jMax = Math.min(GH, Math.ceil(Math.min(cy + R, cam.seg.type === 'dwell' || cam.seg.type === 'hop' ? 1150 : H) / CELL) + 1);
+    const jMin = Math.max(0, Math.floor((cy - R) / CELL));
+    let lo = Infinity, hi = 0;
+    for (let j = jMin; j < jMax; j++) {
+      const Y = (cy - j * CELL) / R;
+      for (let i = 0; i < GW; i++) {
+        const X = (i * CELL - cx) / R, q = 1 - X * X - Y * Y;
+        let e = -1;
+        if (q > 0) {
+          const Zc = Math.sqrt(q);
+          const lat = deg(Math.asin(clamp(Zc * s0 + Y * c0, -1, 1))), lon = cam.lon + deg(Math.atan2(X, Zc * c0 - Y * s0));
+          const fx = (((lon + 180) % 360) + 360) % 360 * ppd - 0.5, fy = clamp((90 - lat) * ppd - 0.5, 0, h - 1.001);
+          const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+          const xa = (x0 + w) % w, xb = (x0 + 1 + w) % w, r0 = y0 * w, r1 = (y0 + 1) * w;
+          e = (el[r0 + xa] * (1 - tx) + el[r0 + xb] * tx) * (1 - ty) + (el[r1 + xa] * (1 - tx) + el[r1 + xb] * tx) * ty;
+          if (e < lo) lo = e;
+          if (e > hi) hi = e;
+        }
+        field[j * GW + i] = e;
       }
     }
-    reliefCx.putImageData(reliefIm, 0, 0);
-    return true;
-  }
-
-  // Relieve muestreado: una trama de puntos fija en pantalla; cada punto lee la altura del terreno
-  // que tiene debajo y crece con ella. No pretende precisión: cordilleras densas, llanuras apenas punteadas.
-  function reliefAt(lon, lat) {
-    const { w, h, ppd, shade, high } = relief;
-    const fx = (((lon + 180) % 360) + 360) % 360 * ppd - 0.5, fy = clamp((90 - lat) * ppd - 0.5, 0, h - 1.001);
-    const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
-    const xa = (x0 + w) % w, xb = (x0 + 1 + w) % w, r0 = y0 * w, r1 = (y0 + 1) * w;
-    const hg = (high[r0 + xa] * (1 - tx) + high[r0 + xb] * tx) * (1 - ty) + (high[r1 + xa] * (1 - tx) + high[r1 + xb] * tx) * ty;
-    if (hg <= 0.004) return null;
-    return [hg, (shade[r0 + xa] * (1 - tx) + shade[r0 + xb] * tx) * (1 - ty) + (shade[r1 + xa] * (1 - tx) + shade[r1 + xb] * tx) * ty];
-  }
-  function halftone(cam) {
-    const { cx, cy, R } = cam, STEP = 13;
-    const p0 = rad(cam.lat), s0 = Math.sin(p0), c0 = Math.cos(p0);
-    const yMax = Math.min(cy + R, cam.seg.type === 'dwell' || cam.seg.type === 'hop' ? 1150 : H), yMin = Math.max(0, cy - R);
-    // de lejos la trama se afina para que el globo no quede hecho de cuatro puntos
-    const k = clamp(R / 900, 0.55, 1), step = STEP * k;
-    const buckets = [[], [], [], []];
-    let row = 0;
-    for (let y = yMin + step / 2; y < yMax; y += step * 0.866, row++) {
-      const Y = (cy - y) / R;
-      for (let x = (row % 2) * step / 2; x < W; x += step) {
-        const X = (x - cx) / R, q = 1 - X * X - Y * Y;
-        if (q <= 0.02) continue;
-        const Zc = Math.sqrt(q);
-        const r = reliefAt(cam.lon + deg(Math.atan2(X, Zc * c0 - Y * s0)), deg(Math.asin(clamp(Zc * s0 + Y * c0, -1, 1))));
-        if (!r) continue;
-        const rad2 = (0.55 + 4.6 * r[0] ** 1.25) * k * (0.5 + 0.5 * Zc);
-        buckets[Math.min(3, Math.floor(r[1] * 4))].push(x, y, rad2);
-      }
-    }
-    const lit = TH.dark ? TH.text : TH.text;
-    buckets.forEach((b, i) => {
-      if (!b.length) return;
+    if (!(hi > 0)) return;
+    // equidistancias anidadas: cada una entra poco a poco al acercarse
+    const sets = [[1000, 1], [500, clamp((R - 700) / 700)], [250, clamp((R - 2600) / 2600)], [125, clamp((R - 11000) / 11000)]];
+    ctx.lineWidth = 1; ctx.lineCap = 'round';
+    for (let lv = 125; lv <= hi; lv += 125) {
+      if (lv < lo) continue;
+      const set = sets.find(([iv]) => lv % iv === 0);
+      const a = set[1] * (lv % 1000 === 0 ? 0.42 : lv % 500 === 0 ? 0.26 : 0.17);
+      if (a <= 0.01) continue;
       ctx.beginPath();
-      for (let j = 0; j < b.length; j += 3) { ctx.moveTo(b[j] + b[j + 2], b[j + 1]); ctx.arc(b[j], b[j + 1], b[j + 2], 0, 7); }
-      ctx.fillStyle = rgba(lit, (TH.dark ? [0.2, 0.34, 0.52, 0.74] : [0.5, 0.36, 0.24, 0.14])[i]);
-      ctx.fill();
-    });
+      for (let j = jMin; j < jMax - 1; j++) {
+        for (let i = 0; i < GW - 1; i++) {
+          const A = field[j * GW + i], B = field[j * GW + i + 1], C = field[(j + 1) * GW + i + 1], D = field[(j + 1) * GW + i];
+          if (A < 0 || B < 0 || C < 0 || D < 0) continue;
+          const code = (A > lv ? 1 : 0) | (B > lv ? 2 : 0) | (C > lv ? 4 : 0) | (D > lv ? 8 : 0);
+          if (code === 0 || code === 15) continue;
+          const x = i * CELL, y = j * CELL;
+          const tx = x + ((lv - A) / (B - A)) * CELL, ry = y + ((lv - B) / (C - B)) * CELL;
+          const bx = x + ((lv - D) / (C - D)) * CELL, ly = y + ((lv - A) / (D - A)) * CELL;
+          const seg = (x1, y1, x2, y2) => { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); };
+          if (code === 1 || code === 14) seg(x, ly, tx, y);
+          else if (code === 2 || code === 13) seg(tx, y, x + CELL, ry);
+          else if (code === 4 || code === 11) seg(x + CELL, ry, bx, y + CELL);
+          else if (code === 8 || code === 7) seg(bx, y + CELL, x, ly);
+          else if (code === 3 || code === 12) seg(x, ly, x + CELL, ry);
+          else if (code === 6 || code === 9) seg(tx, y, bx, y + CELL);
+          else { seg(x, ly, tx, y); seg(x + CELL, ry, bx, y + CELL); }
+        }
+      }
+      ctx.strokeStyle = rgba(TH.text, a * (TH.relief ?? 1)); ctx.stroke();
+    }
   }
 
   function drawGlobe(cam, proj, t) {
@@ -955,8 +922,7 @@ export async function createScene({
     if (relief) {
       // el relieve solo cae sobre la tierra: se recorta con la misma costa
       ctx.save(); ctx.clip();
-      if (reliefLayer(cam)) { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(reliefCv, 0, 0, W, H); }
-      halftone(cam);
+      contours(cam);
       ctx.restore();
     }
     ctx.strokeStyle = TH.coast; ctx.lineWidth = 1.3; ctx.stroke();
@@ -964,7 +930,7 @@ export async function createScene({
     ctx.strokeStyle = TH.border; ctx.lineWidth = 1; ctx.stroke();
 
     // textura de puntos (solo de lejos)
-    const da = relief ? 0 : clamp((2000 - R) / 1000);
+    const da = clamp((2000 - R) / 1000);
     if (da > 0) {
       const sz = 2.1 * Math.sqrt(R / 400);
       ctx.fillStyle = TH.dots;
