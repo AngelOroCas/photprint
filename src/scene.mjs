@@ -295,6 +295,34 @@ function reliefOf(pts, half) {
   });
 }
 
+// Orografía: elevación mundial a 0.1° (data/relief.png, de ETOPO) convertida en sombreado de laderas.
+// Devuelve { w, h, shade (0 sombra · 0.5 llano · 1 ladera iluminada), high (0..1 altura) } o null si falta el archivo.
+async function loadRelief() {
+  try {
+    const img = await loadImage(new URL('../data/relief.png', import.meta.url).pathname.replace(/%20/g, ' '));
+    const w = img.width, h = img.height;
+    const cv = createCanvas(w, h), cx = cv.getContext('2d');
+    cx.drawImage(img, 0, 0);
+    const d = cx.getImageData(0, 0, w, h).data;
+    const el = new Float32Array(w * h), high = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) { const v = d[i * 4] / 255; el[i] = v * v * 9000; high[i] = d[i * 4] ? Math.max(v, 0.02) : 0; }
+    const shade = new Float32Array(w * h).fill(0.5);
+    // luz desde el noroeste, a 45°; el relieve se exagera porque cada celda promedia ~11 km
+    const ppd = w / 360, Z = 9, lx = -0.5, ly = 0.5, lz = 0.7071;
+    for (let y = 1; y < h - 1; y++) {
+      const dy = 110570 / ppd, dx = dy * Math.max(0.15, Math.cos(rad(90 - (y + 0.5) / ppd)));
+      for (let x = 0; x < w; x++) {
+        const xl = (x + w - 1) % w, xr = (x + 1) % w;
+        const gx = ((el[y * w + xr] - el[y * w + xl]) / (2 * dx)) * Z;   // hacia el este
+        const gy = ((el[(y - 1) * w + x] - el[(y + 1) * w + x]) / (2 * dy)) * Z; // hacia el norte
+        const n = Math.hypot(gx, gy, 1);
+        shade[y * w + x] = clamp(0.5 + ((-gx * lx - gy * ly + lz) / n - lz) * 1.6);
+      }
+    }
+    return { w, h, ppd, shade, high };
+  } catch { return null; }
+}
+
 // El color de cada barra del histograma: el tono dominante de la mejor foto de ese día (o semana).
 async function binColors(stops, library, period, binDays, n, bg, text) {
   const best = new Array(n).fill(null);
@@ -467,6 +495,7 @@ export async function createScene({
     if (!cullers.has(g)) cullers.set(g, culler(geom));
     return cullers.get(g);
   };
+  const relief = TH.relief === 0 ? null : await loadRelief();
   const graticules = new Map([15, 5, 1].map((s) => [s, geoGraticule().step([s, s])()]));
   if (cardsMode !== 'none') await pickCards(stops, library);
   else for (const s of stops) s.cards = [];
@@ -796,6 +825,46 @@ export async function createScene({
     return cam;
   }
 
+  // Sombreado de relieve: se calcula a un cuarto de resolución deshaciendo la proyección píxel a píxel
+  const RW = W / 4, RH = H / 4;
+  const reliefCv = relief ? createCanvas(RW, RH) : null, reliefCx = reliefCv?.getContext('2d');
+  const reliefIm = reliefCx?.createImageData(RW, RH);
+  function reliefLayer(cam) {
+    const { cx, cy, R } = cam, d = reliefIm.data;
+    const p0 = rad(cam.lat), s0 = Math.sin(p0), c0 = Math.cos(p0);
+    // más cerca de lo que el dato resuelve se desvanece: una mancha borrosa no es relieve
+    const cellPx = (R * Math.PI) / 180 / relief.ppd, fadeNear = cellPx < 26 ? 1 - 0.5 * clamp((cellPx - 7) / 19) : 0.5 * (1 - clamp((cellPx - 26) / 44));
+    if (fadeNear <= 0) return false;
+    const A = (TH.relief ?? (TH.dark ? 0.6 : 0.34)) * 255 * fadeNear, lit = TH.dark ? TH.text : [255, 255, 255];
+    // por debajo del panel de texto el mapa queda tapado: no hace falta calcularlo
+    const yMax = Math.min(RH, Math.ceil(Math.min(cy + R, cam.seg.type === 'dwell' || cam.seg.type === 'hop' ? 1150 : H) / 4));
+    const yMin = Math.max(0, Math.floor((cy - R) / 4));
+    d.fill(0);
+    const { w, h, ppd, shade, high } = relief;
+    for (let j = yMin; j < yMax; j++) {
+      const Y = (cy - (j * 4 + 2)) / R;
+      for (let i = 0; i < RW; i++) {
+        const X = (i * 4 + 2 - cx) / R, q = 1 - X * X - Y * Y;
+        if (q <= 0) continue;
+        const Zc = Math.sqrt(q);
+        const lat = Math.asin(clamp(Zc * s0 + Y * c0, -1, 1)), lon = cam.lon + deg(Math.atan2(X, Zc * c0 - Y * s0));
+        // muestreo bilineal
+        const fx = (((lon + 180) % 360) + 360) % 360 * ppd - 0.5, fy = clamp((90 - deg(lat)) * ppd - 0.5, 0, h - 1.001);
+        const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+        const xa = (x0 + w) % w, xb = (x0 + 1 + w) % w, r0 = y0 * w, r1 = (y0 + 1) * w;
+        const hg = (high[r0 + xa] * (1 - tx) + high[r0 + xb] * tx) * (1 - ty) + (high[r1 + xa] * (1 - tx) + high[r1 + xb] * tx) * ty;
+        if (hg <= 0.004) continue;
+        const sh = (shade[r0 + xa] * (1 - tx) + shade[r0 + xb] * tx) * (1 - ty) + (shade[r1 + xa] * (1 - tx) + shade[r1 + xb] * tx) * ty;
+        // ladera iluminada aclara, ladera en sombra oscurece; la altura suma un velo claro
+        const v = (sh - 0.5) * 2 + hg * 0.55, o = (j * RW + i) * 4;
+        if (v >= 0) { d[o] = lit[0]; d[o + 1] = lit[1]; d[o + 2] = lit[2]; d[o + 3] = Math.min(255, v * A * Zc); }
+        else { d[o + 3] = Math.min(255, -v * A * 1.25); }
+      }
+    }
+    reliefCx.putImageData(reliefIm, 0, 0);
+    return true;
+  }
+
   function drawGlobe(cam, proj, t) {
     const { cx, cy, R } = cam;
     if (R < 2600) {
@@ -841,6 +910,13 @@ export async function createScene({
     const near = reach < 0.57 ? (g) => cullOf(g)(cam.lon, cam.lat, Math.asin(reach)) : (g) => g;
     ctx.beginPath(); path(near(detail.landAt ? detail.landAt(cam.lon, cam.lat) : detail.land));
     ctx.fillStyle = TH.land; ctx.fill();
+    if (relief && reliefLayer(cam)) {
+      // el sombreado solo cae sobre la tierra: se recorta con la misma costa
+      ctx.save(); ctx.clip();
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(reliefCv, 0, 0, W, H);
+      ctx.restore();
+    }
     ctx.strokeStyle = TH.coast; ctx.lineWidth = 1.3; ctx.stroke();
     ctx.beginPath(); path(near(detail.borders));
     ctx.strokeStyle = TH.border; ctx.lineWidth = 1; ctx.stroke();

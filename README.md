@@ -209,6 +209,7 @@ Además de la huella y los kilómetros, el video dibuja con la metadata de las p
 - **Relieve de fotos**: curvas de nivel de la densidad de fotos en la huella de cada parada (y sobre el mapa cuando el encuadre está cerca), como un mapa topográfico donde las cumbres son los sitios en que más fotografiaste.
 - **Torres**: sobre el globo, cada lugar visitado levanta una aguja proporcional a sus fotos.
 - **Instrumentos de mapa**: grados de latitud y longitud en los bordes y una barra de escala en cada parada.
+- **Orografía**: la tierra lleva sombreado de relieve real (cordilleras, valles) calculado a partir de una malla mundial de elevación. De muy cerca se desvanece, porque el dato resuelve unos 11 km.
 - **Nota de método** al empezar el recorrido: cuántas fotos, cuántas con GPS y el radio con el que se agrupan las paradas.
 
 Si la biblioteca no guarda un dato (por ejemplo, fotos sin ajustes de cámara), esa pieza no se dibuja.
@@ -290,6 +291,10 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 - Ciudades: [all-the-cities](https://github.com/zeke/all-the-cities) (datos de GeoNames, CC BY 4.0).
 - Tipografías: Instrument Serif y JetBrains Mono (SIL Open Font License), vía Fontsource.
 - Render: [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas), [d3-geo](https://github.com/d3/d3-geo), [ffmpeg-static](https://github.com/eugeneware/ffmpeg-static).
+
+## Datos
+
+La elevación de `data/relief.png` viene de [ETOPO](https://www.ncei.noaa.gov/products/etopo-global-relief-model) (NOAA NCEI), de dominio público, reducida a 0.1°. `scripts/build-relief.mjs` explica cómo regenerarla. Las costas y fronteras son de Natural Earth vía `world-atlas`.
 
 ## Licencia
 
