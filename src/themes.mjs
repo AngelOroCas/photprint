@@ -44,8 +44,8 @@ export const THEMES = {
     dots: '#ff9db0', atmo: [255, 110, 150], limb: [10, 3, 12, 0.6], stars: true,
     cardFrame: '#ffede2', title: SERIF,
   },
-  // penumbra: casi negro, con grano y viñeta; el acento lo ponen tus fotos, lugar por lugar
-  misterio: {
+  // casi negro, con grano y viñeta; el acento lo ponen tus fotos, lugar por lugar
+  carbon: {
     dark: true,
     bg: [7, 8, 11], text: [232, 226, 214], accent: [201, 169, 110], hot: [214, 122, 104],
     ocean: ['#0f1722', '#04060a'], land: '#151d28',

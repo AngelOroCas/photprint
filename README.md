@@ -1,33 +1,40 @@
 # photprint
 
-**Tu año en coordenadas.** Un "wrapped" en video generado a partir de la metadata de tu biblioteca de Fotos de macOS: un globo terráqueo que salta de lugar en lugar siguiendo dónde tomaste tus fotos, con datos, mapas de tu huella y tus mejores fotos de cada parada.
+**Tu año en coordenadas.** Un "wrapped" en video generado a partir de la metadata de tu biblioteca de Fotos de macOS: un globo terráqueo que salta de lugar en lugar siguiendo dónde tomaste tus fotos. Es mitad álbum y mitad proyecto de datos: mapas con curvas de nivel, la huella de cada ciudad, el color de cada día y la ficha técnica de cada foto, todo dibujado a partir de lo que tu biblioteca ya guarda.
 
 <p align="center">
-  <img src="docs/demo.gif" alt="El globo salta de Vancouver a Tokio y entra a Asakusa, Meiji Jingu y Shibuya" width="300">
+  <img src="docs/demo.gif" alt="Un tramo del video: el título de un viaje, el salto sobre el globo y la llegada a una parada con sus fotos" width="300">
 </p>
 
-![Cuatro momentos del video: un salto sobre el globo, dos paradas con zoom a una localidad y el cierre con estadísticas](docs/recorrido.jpg)
+![Cinco momentos del video: la portada en mosaico, un dato con su foto, el título de un viaje, una parada con su huella y sus fotos, y el cierre con el código de barras del año](docs/recorrido.jpg)
 
-Corres un comando y obtienes un MP4 vertical (1080×1920, H.264, 30 fps) listo para Instagram Reels / Stories, un póster PNG y un JSON con los datos.
+*Las imágenes de esta página salen de `--demo`, una biblioteca sintética: ninguna es una foto real.*
+
+Corres un comando y obtienes un MP4 vertical (1080×1920, H.264, 30 fps) listo para Instagram Reels / Stories, un póster PNG y los datos en JSON.
 
 > *English:* photprint turns the metadata of your macOS Photos library into a vertical "year wrapped" video: a globe hopping between the places you photographed, with stats, footprint maps and your best shots. Everything runs locally. Run `node wrapped.mjs --lang en --help`. On-screen video text supports `es` and `en`; the CLI and docs are in Spanish.
 
 ## Qué muestra el video
 
-1. **Portada**: un mosaico con tus mejores fotos del periodo y el título encima.
+1. **Portada**: un mosaico de doce fotos del periodo con el título encima. Si el programa sabe quién eres (`--me`), alterna paisajes y retratos tuyos.
 2. **Tus datos, uno por escena**: fotos tomadas, kilómetros recorridos, lugares (con los tres más fotografiados), el punto más lejos de casa y el día más fotografiado. Cada dato sale con fotos de ese lugar o de ese día. Los que no dicen nada en tu periodo se omiten (por ejemplo, "más lejos de casa" si no saliste de tu ciudad).
-3. **Recorrido**: tus paradas en orden cronológico, unidas por arcos de círculo máximo. En cada una: nombre, país, fechas, coordenadas, número de fotos, una **huella** (el trazo de tus fotos, en km) y tres fotos.
-4. **Zoom por localidades** (opcional, `--detail`): dentro de cada parada entra a los barrios y puntos de interés donde estuviste.
-5. **Arriba, durante el recorrido**: histograma de fotos por día con un cursor que avanza.
-6. **Cierre**: kilómetros recorridos, vueltas al mundo, países, lugares, días de viaje y la ruta completa.
+3. **El recorrido**: tus paradas en orden cronológico, unidas por arcos de círculo máximo. En cada una: nombre, país, fechas, coordenadas, número de fotos, la **huella** (el trazo de tus fotos, en km, con curvas de nivel de dónde fotografiaste más), un reloj de 24 horas con la hora a la que fotografiaste ahí y tres fotos que nacen del punto del mapa donde las tomaste.
+4. **La ficha de cada foto**: su histograma de luz, sus cinco colores dominantes, el lente, la hora, el valor de exposición y la altura del sol en ese instante.
+5. **El mapa**: orografía en curvas de nivel, grados en los bordes, barra de escala y, sobre el globo, una aguja por lugar proporcional a sus fotos.
+6. **Arriba, durante el recorrido**: histograma de fotos por día, con cada barra del color dominante de ese día y un cursor que avanza.
+7. **Zoom por localidades** (opcional, `--detail`): dentro de cada parada entra a los barrios y puntos de interés donde estuviste.
+8. **Cierre**: el periodo entero como un código de barras de colores, con kilómetros, vueltas al mundo, países, lugares, fotos y días de viaje.
+9. **Créditos**: una pantalla final con el logo, el enlace al repositorio y las marcas de GitHub y Claude (se quita con `--credit ""`).
+
+Todo número que aparece viene de tu biblioteca. Si un dato no existe en tu periodo (por ejemplo, fotos sin ajustes de cámara), esa pieza no se dibuja.
 
 ## Privacidad
 
-- **Todo ocurre en tu computadora.** El programa no hace ninguna conexión de red: los mapas, la base de ciudades y las tipografías vienen en los paquetes de npm.
+- **Todo ocurre en tu computadora.** El programa no hace ninguna conexión de red: los mapas, la base de ciudades y las tipografías vienen en los paquetes de npm, y la elevación del terreno viene en el propio repositorio.
 - La biblioteca de Fotos se abre en **solo lectura**. No se modifica ni se copia nada de ella.
 - Los nombres de lugares salen de dos fuentes offline: una base de ciudades y la geocodificación que Fotos ya guardó en tu biblioteca. Los códigos postales y las direcciones exactas se descartan a propósito.
 - Las fotos ocultas y las de la papelera se excluyen.
-- **Lo que generas sí contiene datos personales**: el video, el póster y el JSON de `out/` muestran tus fotos, fechas y ubicaciones. Revísalos antes de publicarlos. `out/` y tu `photprint.config.json` están en `.gitignore`.
+- **Lo que generas sí contiene datos personales**: el video, el póster y los JSON de `out/` muestran tus fotos, fechas y ubicaciones (y los JSON de fotos, sus identificadores internos). Revísalos antes de publicarlos. `out/` y tu `photprint.config.json` están en `.gitignore`.
 
 ## Requisitos
 
@@ -80,10 +87,12 @@ Los archivos salen en `out/`:
 | Archivo | Qué es |
 | --- | --- |
 | `wrapped_<periodo>.mp4` | el video |
-| `wrapped_<periodo>_poster.png` | el último cuadro, para una publicación fija |
+| `wrapped_<periodo>_poster.png` | el cierre con los datos, para una publicación fija |
 | `wrapped_<periodo>.json` | paradas, localidades y estadísticas |
+| `wrapped_<periodo>_cover.json` | las fotos del mosaico de portada, por fila y columna |
+| `wrapped_<periodo>_cards.json` | las fotos de cada parada |
 
-El nombre incluye las variantes que uses (`_d2`, `_papel`, `_postal`, ciudad…), así que no se pisan entre sí.
+El nombre incluye las variantes que uses (`_d2`, `_papel`, `_postal`, `_viaje`, ciudad…), así que no se pisan entre sí. Los dos últimos JSON sirven para [cambiar fotos concretas](#afinar-las-fotos).
 
 ### Flujo recomendado
 
@@ -92,6 +101,8 @@ node wrapped.mjs --year 2025 --dry                    # 1. revisa las paradas de
 node wrapped.mjs --year 2025 --stills --scale 0.5     # 2. un PNG por escena para revisar el diseño
 node wrapped.mjs --year 2025                          # 3. render final (unos minutos)
 ```
+
+Para probar sin tocar tu biblioteca, o en otro sistema: `node wrapped.mjs --demo --stills --scale 0.5`.
 
 ## Opciones
 
@@ -117,9 +128,9 @@ node wrapped.mjs --year 2025                          # 3. render final (unos mi
 
 | `--theme` | |
 | --- | --- |
-| `noche` | azul noche, ámbar y crema (por defecto) |
+| `noche` | azul noche, ámbar y crema; títulos en serif (por defecto) |
 | `papel` | atlas impreso: papel, tinta, bermellón y mar azul |
-| `misterio` | penumbra con grano y viñeta, títulos en grotesca técnica (Space Grotesk); el acento y el halo del globo toman el color dominante de tus fotos de cada lugar |
+| `carbon` | casi negro, con grano de película y viñeta; títulos en grotesca (Space Grotesk). El acento y el halo del globo toman el color dominante de tus fotos de cada lugar |
 | `terminal` | fósforo verde, todo monoespaciado |
 | `atardecer` | ciruela, coral y oro |
 
@@ -128,6 +139,13 @@ node wrapped.mjs --year 2025                          # 3. render final (unos mi
 | `clasico` | huella + 3 fotos (por defecto) |
 | `postal` | fotos grandes, sin huella |
 | `datos` | sin fotos: huella panorámica |
+
+| `--pace` | |
+| --- | --- |
+| `normal` | cada parada con su tiempo (por defecto) |
+| `viaje` | fluye: las paradas de paso duran poco y las de muchas fotos se quedan más, la cámara sigue avanzando hacia el siguiente destino, y cada salida de casa se presenta como un viaje con su título y sus fechas |
+| `rapido` | todo el recorrido a 0.65× |
+| `lento` | todo el recorrido a 1.35× |
 
 `--no-photos` quita las fotos con cualquier plantilla. `--no-wrapped` (o `"wrapped": false` en la configuración) quita la portada y los datos del inicio: el video empieza directo en el recorrido.
 
@@ -139,9 +157,9 @@ node wrapped.mjs --year 2025 --me "Ana"
 
 Con `--me` (o `"me"` en la configuración), una foto con personas en primer plano solo se usa si entre ellas estás tú; los paisajes y las fotos sin gente siguen entrando. El nombre es el que te pusiste en **Fotos → Personas**. Se apoya en el reconocimiento que Fotos ya hizo en tu Mac: el programa no analiza caras. La gente pequeña al fondo (caras de menos de ~5% de la imagen) no cuenta como "foto con personas".
 
-![El mismo viaje en los cuatro temas: noche, papel, terminal con la plantilla datos y atardecer con la plantilla postal](docs/temas.jpg)
+![La misma parada en los cinco temas](docs/temas.jpg)
 
-*De izquierda a derecha: `noche` · `papel` · `terminal` con `--template datos` · `atardecer` con `--template postal`.*
+*De izquierda a derecha: `noche` · `papel` · `carbon` · `terminal` · `atardecer`.*
 
 ### Paradas
 
@@ -155,7 +173,6 @@ Con `--me` (o `"me"` en la configuración), una foto con personas en primer plan
 
 | Opción | Por defecto | |
 | --- | --- | --- |
-| `--pace <ritmo>` | `normal` | `viaje` (fluye: las paradas de paso duran poco, las de muchas fotos se quedan más, la cámara sigue avanzando hacia el siguiente destino y cada salida de casa se presenta como un viaje con su título y sus fechas), `rapido` (todo a 0.65×), `normal` o `lento` (1.35×) |
 | `--duration <seg>` | automático | duración total objetivo, con la portada y los datos incluidos (unos 17 s en un año con viajes) |
 | `--fps <n>` | 30 | |
 | `--scale <f>` | 1 | `0.5` = borrador rápido a media resolución |
@@ -183,7 +200,8 @@ cp photprint.config.example.json photprint.config.json
   "theme": "noche",
   "template": "clasico",
   "detail": 1,
-  // marca de agua del cierre ("" para quitarla)
+  "pace": "normal",
+  // marca de agua del cierre y pantalla de créditos ("" para quitarlas)
   "credit": "github.com/AngelOroCas/photprint",
   // tu nombre en Fotos → Personas: las fotos con gente solo se usan si sales tú
   "me": "Ana",
@@ -199,9 +217,9 @@ cp photprint.config.example.json photprint.config.json
 
 Un tema propio hereda de `base` y sobreescribe lo que quieras; las claves disponibles están en [`src/themes.mjs`](src/themes.mjs) (`bg`, `text`, `accent`, `hot`, `ocean`, `land`, `coast`, …; añade `"mono": true` para títulos monoespaciados). Una plantilla combina `footprint` (`box`, `wide`, `none`) y `cards` (`small`, `large`, `none`).
 
-### Los datos en pantalla
+## Los datos en pantalla
 
-Además de la huella y los kilómetros, el video dibuja con la metadata de las propias fotos:
+Además de las paradas y los kilómetros, el video dibuja con la metadata de las propias fotos:
 
 - **Ficha de análisis** bajo cada foto: su histograma de luz, sus cinco colores dominantes, el lente (`0.5×`, `1×`, `5×`) y una línea con la hora local, el valor de exposición (EV: 15 es sol pleno, 3 una calle de noche) y la altura del sol sobre el horizonte en ese instante y lugar.
 - **Histograma cromático**: cada barra de la cabecera lleva el color dominante de la mejor foto de ese día, y en el cierre el periodo entero queda como un código de barras.
@@ -213,6 +231,14 @@ Además de la huella y los kilómetros, el video dibuja con la metadata de las p
 - **Nota de método** al empezar el recorrido: cuántas fotos, cuántas con GPS y el radio con el que se agrupan las paradas.
 
 Si la biblioteca no guarda un dato (por ejemplo, fotos sin ajustes de cámara), esa pieza no se dibuja.
+
+## Afinar las fotos
+
+Las fotos se eligen solas, pero hay cinco formas de intervenir, de la más general a la más puntual.
+
+### Favoritas
+
+Las fotos se eligen con los puntajes que Fotos calcula (estética y curación; miden factura técnica, no significado). **Las favoritas tienen prioridad**: marca como favorita en Fotos la que quieras ver en una parada y vuelve a generar. Las que Fotos puntúa casi en cero (documentos, códigos, tomas fallidas) y las casi negras se dejan fuera.
 
 ### Paisajes y retratos
 
@@ -259,10 +285,6 @@ Para afinar las fotos de una parada concreta sin afectar al resto, añade `stopR
 
 Las fotos preferidas se toman de momentos distintos (al menos 10 minutos entre sí) para no repetir la misma escena.
 
-### Elegir qué fotos aparecen
-
-Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curación; miden factura técnica, no significado). **Las favoritas tienen prioridad**: marca como favorita en Fotos la que quieras ver en una parada y vuelve a generar.
-
 ## Cómo funciona
 
 | Archivo | Papel |
@@ -273,6 +295,9 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 | [`src/period.mjs`](src/period.mjs) | periodos y formato de fechas |
 | [`src/themes.mjs`](src/themes.mjs) | temas y plantillas |
 | [`src/scene.mjs`](src/scene.mjs) | la escena: una función determinista `draw(t)` que pinta el cuadro del segundo `t` |
+| [`src/logos.mjs`](src/logos.mjs) | los trazados de las marcas de la pantalla de créditos |
+| [`data/relief.png`](data/relief.png) | elevación mundial a 0.1°, de la que salen las curvas de nivel |
+| [`scripts/build-relief.mjs`](scripts/build-relief.mjs) | regenera ese archivo a partir de ETOPO |
 | [`src/render.mjs`](src/render.mjs) | codifica los cuadros con ffmpeg: H.264 con color BT.709, y el `.mp4` solo aparece si el render terminó bien |
 | [`src/demo.mjs`](src/demo.mjs) | la biblioteca sintética de `--demo` |
 | [`src/geo.mjs`](src/geo.mjs) | geometría esférica y easing |
@@ -281,13 +306,18 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 1. **Extracción.** Una consulta de solo lectura por periodo. Las horas se manejan como "hora de pared" de donde se tomó cada foto.
 2. **Paradas.** Agrupación espacial por radio (automático: amplio para un año, de barrio para una ciudad) y luego rachas cronológicas. Las fotos sueltas (la ventanilla del avión) se descartan.
 3. **Nombres.** Ciudad más relevante y cercana según una base offline; a escala fina, el lugar más pequeño que cubre a la mayoría de las fotos según la jerarquía que guarda Fotos.
-4. **Render.** Proyección ortográfica con `d3-geo` sobre un canvas de Skia; cada cuadro se entrega crudo a ffmpeg.
+4. **Selección de fotos.** Por parada, las mejor puntuadas de momentos distintos; con `--me`, mitad paisajes y mitad retratos de cuerpo entero.
+5. **Análisis.** De cada foto elegida se mide el histograma y la paleta sobre su miniatura, y se calculan el valor de exposición y la altura del sol con sus ajustes de cámara, su hora y sus coordenadas.
+6. **Render.** Proyección ortográfica con `d3-geo` sobre un canvas de Skia; las curvas de nivel se trazan cuadro a cuadro leyendo la elevación bajo cada punto de la pantalla. Cada cuadro se entrega crudo a ffmpeg.
 
 ## Limitaciones conocidas
 
 - Solo macOS y solo la biblioteca de Fotos de Apple (no carpetas sueltas ni Google Fotos).
 - El esquema de `Photos.sqlite` no es público y puede cambiar entre versiones de macOS. Desarrollado y probado en una sola máquina.
 - A escala de calle el mapa base solo tiene línea de costa (no calles): la forma de la ciudad la dibujan tus propias fotos y los anillos de distancia dan la escala.
+- La orografía es aproximada: el dato resuelve unos 11 km, suficiente para cordilleras y valles, no para un cerro.
+- "Retrato de cuerpo entero" se deduce de las proporciones que Fotos guarda de tu cara y tu cuerpo: no distingue una selfie frente a un espejo de un retrato normal. Para esos casos están `cardExclude` y `cardSwap`.
+- La altura del sol usa fórmulas de baja precisión (error de fracciones de grado).
 - Los nombres de localidades vienen en el idioma en que Fotos los guardó; usa `rename` para ajustarlos.
 - El video no lleva audio: la música se agrega al publicar.
 - Si la biblioteca tiene "Optimizar almacenamiento", funciona igual: se usan las miniaturas locales.
@@ -300,6 +330,7 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 | `No encontré la base de datos de Fotos` | Tu biblioteca está en otra ruta: usa `--library`. |
 | `No hay fotos con GPS en ese periodo` | Las fotos de ese rango no tienen ubicación. |
 | Demasiadas o muy pocas paradas | Ajusta `--radius`, `--min-photos` o `--max-stops`. |
+| No me gusta una foto concreta | Mira `out/…_cover.json` o `out/…_cards.json` y usa `coverExclude`, `cardExclude` o `cardSwap` ([Afinar las fotos](#afinar-las-fotos)). |
 | Sale una foto donde no estás tú | Usa `--me "<tu nombre en Fotos>"`; si aun así aparece, esa cara no está asignada a nadie en Fotos → Personas. |
 | Un lugar tiene un nombre raro | Añádelo a `rename` en tu configuración. |
 | Tarda mucho | Itera con `--stills --scale 0.5`; el render final con `--detail 2` puede tomar varios minutos. |
@@ -308,7 +339,9 @@ Las fotos se eligen solas con los puntajes que Fotos calcula (estética y curaci
 
 - Mapas: [world-atlas](https://github.com/topojson/world-atlas) (Natural Earth, dominio público).
 - Ciudades: [all-the-cities](https://github.com/zeke/all-the-cities) (datos de GeoNames, CC BY 4.0).
-- Tipografías: Instrument Serif y JetBrains Mono (SIL Open Font License), vía Fontsource.
+- Elevación: [ETOPO](https://www.ncei.noaa.gov/products/etopo-global-relief-model) de NOAA NCEI (dominio público).
+- Tipografías: Instrument Serif, Space Grotesk y JetBrains Mono (SIL Open Font License), vía Fontsource.
+- Iconos de la pantalla de créditos: [Simple Icons](https://simpleicons.org) (CC0).
 - Render: [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas), [d3-geo](https://github.com/d3/d3-geo), [ffmpeg-static](https://github.com/eugeneware/ffmpeg-static).
 
 ## Datos

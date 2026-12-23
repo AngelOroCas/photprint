@@ -30,7 +30,8 @@ node wrapped.mjs --year <AAAA>                        # 3. render final: varios 
    - quiere más detalle dentro de las ciudades → `--detail 2` o `3`;
    - quiere solo un viaje → `--from` / `--to`; solo una ciudad → `--city "<nombre>"`;
    - no quiere fotos donde no sale él/ella → `--me "<su nombre en Fotos → Personas>"` (o `"me"` en la configuración). Si el nombre no existe, el error lista los disponibles;
-   - estilo → `--theme noche|papel|terminal|atardecer|misterio`, ritmo → `--pace viaje|rapido|normal|lento`, `--template clasico|postal|datos`.
+   - estilo → `--theme noche|papel|carbon|terminal|atardecer`, ritmo → `--pace viaje|rapido|normal|lento`, `--template clasico|postal|datos`.
+   - no le gusta una foto concreta → cada render escribe `out/…_cover.json` y `out/…_cards.json` con los identificadores; usa `coverExclude`, `cardExclude` o `cardSwap` en la configuración (solo cambia esa foto). Para una parada entera, `stopRules`.
 3. **Previsualiza con `--stills --scale 0.5`** antes del render final. Para un instante concreto: `--frame <segundos>`.
 4. **Render final** y entrega las rutas de `out/*.mp4` y `out/*_poster.png`.
 
@@ -66,4 +67,8 @@ Todas las opciones: `node wrapped.mjs --help`. Los renders largos pueden pasar d
 - Todo número que salga en el video viene de la biblioteca. Si un dato no existe o no dice nada en el periodo, la escena se omite; no se rellena.
 - No uses la raya larga en textos de pantalla ni en la documentación: coma, dos puntos o paréntesis.
 - `node scripts/bench.mjs hash` imprime un hash por escena con la biblioteca de `--demo`. Si tocas el rendimiento y no el diseño, los hashes de antes y después tienen que coincidir.
+- `data/relief.png` es la elevación mundial (ETOPO, dominio público) de la que salen las curvas de nivel. Es el único binario de datos versionado; se regenera con `scripts/build-relief.mjs`. No añadas otros medios al repositorio.
+- Las capturas de `docs/` se generan con `--demo`. No pongas ahí cuadros hechos con la biblioteca real de nadie.
+- Para elegir entre fotos candidatas hace falta mirarlas: hazlo solo con las de la parada en cuestión y no guardes las hojas de contacto fuera de la carpeta temporal.
+- Los identificadores de fotos (`uuid`) son datos del usuario: van en su `photprint.config.json`, nunca en archivos versionados.
 - El esquema de `Photos.sqlite` es privado de Apple: las consultas viven todas en `src/extract.mjs`.
