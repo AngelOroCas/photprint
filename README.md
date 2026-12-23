@@ -199,6 +199,17 @@ cp photprint.config.example.json photprint.config.json
 
 Un tema propio hereda de `base` y sobreescribe lo que quieras; las claves disponibles están en [`src/themes.mjs`](src/themes.mjs) (`bg`, `text`, `accent`, `hot`, `ocean`, `land`, `coast`, …; añade `"mono": true` para títulos monoespaciados). Una plantilla combina `footprint` (`box`, `wide`, `none`) y `cards` (`small`, `large`, `none`).
 
+### Los datos en pantalla
+
+Además de la huella y los kilómetros, el video dibuja con la metadata de las propias fotos:
+
+- **Ficha técnica** bajo cada foto: hora local, focal equivalente, apertura, velocidad e ISO.
+- **Histograma cromático**: cada barra de la cabecera lleva el color dominante de la mejor foto de ese día, y en el cierre el periodo entero queda como un código de barras.
+- **Reloj de cada parada**: un dial de 24 horas (medianoche arriba) con la hora a la que fotografiaste ahí.
+- **Nota de método** al empezar el recorrido: cuántas fotos, cuántas con GPS y el radio con el que se agrupan las paradas.
+
+Si la biblioteca no guarda un dato (por ejemplo, fotos sin ajustes de cámara), esa pieza no se dibuja.
+
 ### Paisajes y retratos
 
 Si le dices quién eres (`--me` o `"me"`), las fotos se reparten mitad paisajes (sin caras) y mitad retratos tuyos, alternando. En el mosaico de la portada eso forma un damero de paisajes y retratos. Sin `--me` se eligen solo por puntaje. Las fotos casi negras se descartan si hay otra opción.

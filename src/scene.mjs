@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { geoOrthographic, geoPath, geoGraticule, geoInterpolate, geoEquirectangular } from 'd3-geo';
 import { feature, mesh } from 'topojson-client';
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
-import { findDerivative } from './extract.mjs';
+import { findDerivative, loadExif } from './extract.mjs';
 import {
   R_EARTH, rad, deg, haversine, centroid, clamp, lerp, easeInOut, easeOut, mulberry32, fmtCoord,
 } from './geo.mjs';
@@ -21,7 +21,7 @@ const R_FLAT = 60000; // a partir de aquí la esfera ya es "plana": se evita dib
 
 const T = {
   es: {
-    stop: 'PARADA', chapter: 'CAPÍTULO', back: 'DE VUELTA', photos: 'FOTOS', days: 'DÍAS', day: 'DÍA', transit: 'EN TRÁNSITO',
+    stop: 'PARADA', gps: 'CON GPS', radius: 'RADIO DE PARADA', chapter: 'CAPÍTULO', back: 'DE VUELTA', photos: 'FOTOS', days: 'DÍAS', day: 'DÍA', transit: 'EN TRÁNSITO',
     footprint: 'HUELLA', coords: 'COORDENADAS', stops: 'PARADAS', spot: 'LOCALIDAD',
     km: 'KM RECORRIDOS', laps: 'VUELTAS AL MUNDO', countries: 'PAÍSES', country: 'PAÍS', places: 'LUGARES', place: 'LUGAR',
     away: 'DÍAS DE VIAJE', far: 'MÁS LEJOS DE CASA', busiest: 'DÍA MÁS FOTOGRAFIADO',
@@ -29,7 +29,7 @@ const T = {
     sig: 'PHOTPRINT · DIBUJADO CON LA METADATA DE MIS FOTOS',
   },
   en: {
-    stop: 'STOP', chapter: 'CHAPTER', back: 'BACK AGAIN', photos: 'PHOTOS', days: 'DAYS', day: 'DAY', transit: 'IN TRANSIT',
+    stop: 'STOP', gps: 'GEOTAGGED', radius: 'STOP RADIUS', chapter: 'CHAPTER', back: 'BACK AGAIN', photos: 'PHOTOS', days: 'DAYS', day: 'DAY', transit: 'IN TRANSIT',
     footprint: 'FOOTPRINT', coords: 'COORDINATES', stops: 'STOPS', spot: 'SPOT',
     km: 'KM TRAVELED', laps: 'TIMES AROUND EARTH', countries: 'COUNTRIES', country: 'COUNTRY', places: 'PLACES', place: 'PLACE',
     away: 'DAYS AWAY', far: 'FARTHEST FROM HOME', busiest: 'MOST PHOTOGRAPHED DAY',
@@ -227,7 +227,7 @@ function tooDark(cv) {
 
 // El color dominante de un grupo de fotos (el tono saturado que más pesa), llevado a un
 // valor que se lea como acento sobre el fondo del tema. null si las fotos no tienen color claro.
-function tintOf(imgs, bg) {
+function tintOf(imgs, bg, minContrast = 5) {
   const bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
   const t = createCanvas(24, 24), x = t.getContext('2d');
   for (const img of imgs) {
@@ -248,8 +248,30 @@ function tintOf(imgs, bg) {
   if (best.w < 4) return null;
   let c = [best.r / best.w, best.g / best.w, best.b / best.w];
   const toward = luminance(bg) < 0.3 ? 255 : 0;
-  for (let i = 0; i < 20 && contrast(c, bg) < 5; i++) c = c.map((v) => v + (toward - v) * 0.08);
+  for (let i = 0; i < 20 && contrast(c, bg) < minContrast; i++) c = c.map((v) => v + (toward - v) * 0.08);
   return c.map(Math.round);
+}
+
+// El color de cada barra del histograma: el tono dominante de la mejor foto de ese día (o semana).
+async function binColors(stops, library, period, binDays, n, bg, text) {
+  const best = new Array(n).fill(null);
+  for (const s of stops) for (const p of s.photos) {
+    if (p.video || p.shot || p.dull) continue;
+    const b = Math.floor((p.day - period.startDay) / binDays);
+    if (b >= 0 && b < n && (!best[b] || p.score > best[b].score)) best[b] = p;
+  }
+  const gray = text.map((v, i) => Math.round(v * 0.45 + bg[i] * 0.55));
+  const out = [];
+  const t = createCanvas(48, 48), x = t.getContext('2d');
+  for (const p of best) {
+    let c = null;
+    const file = p && findDerivative(library, p.uuid);
+    if (file) {
+      try { x.drawImage(await loadImage(file), 0, 0, 48, 48); c = tintOf([t], bg, 2.6); } catch {}
+    }
+    out.push(c || gray);
+  }
+  return out;
 }
 
 // La mejor foto (según los puntajes de Fotos) de un grupo.
@@ -274,12 +296,12 @@ async function bestCard(photos, library, used, apartMs = 0, minSide = 640, mix =
       if (tooDark(cv)) { dark ||= { p, cv }; continue; }
       used.set(p.uuid, p.localMs);
       mix?.took(kindOf(p));
-      cv.geo = { lon: p.lon, lat: p.lat };
+      cv.geo = { lon: p.lon, lat: p.lat }; cv.uuid = p.uuid; cv.localMs = p.localMs;
       return cv;
     } catch {}
   }
   // si todo lo que hay es oscuro, mejor eso que nada
-  if (dark) { used.set(dark.p.uuid, dark.p.localMs); mix?.took(kindOf(dark.p)); dark.cv.geo = { lon: dark.p.lon, lat: dark.p.lat }; return dark.cv; }
+  if (dark) { used.set(dark.p.uuid, dark.p.localMs); mix?.took(kindOf(dark.p)); dark.cv.geo = { lon: dark.p.lon, lat: dark.p.lat }; dark.cv.uuid = dark.p.uuid; dark.cv.localMs = dark.p.localMs; return dark.cv; }
   return null;
 }
 
@@ -447,6 +469,29 @@ export async function createScene({
   }
   const coverTiles = wrapped && cardsMode !== 'none' ? await pickHeroes(journey, statScenes, library) : [];
 
+  // ficha técnica de cada foto: hora local y ajustes de cámara, si la biblioteca los guarda
+  {
+    const all = stops.flatMap((s) => s.cards).filter(Boolean);
+    const exif = all.length ? loadExif(library, all.map((c) => c.uuid)) : new Map();
+    for (const c of all) {
+      const e = exif.get(c.uuid);
+      if (!e || !e.ap || !e.sh || !e.iso) continue;
+      const d = new Date(c.localMs), two = (v) => String(v).padStart(2, '0');
+      const sh = e.sh >= 1 ? `${Math.round(e.sh * 10) / 10} S` : `1/${Math.round(1 / e.sh)} S`;
+      c.exif = [
+        [`${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`, e.f35 ? `${Math.round(e.f35)} MM` : null, `F${e.ap.toFixed(1)}`].filter(Boolean).join(' · '),
+        `${sh} · ISO ${Math.round(e.iso)}`,
+      ];
+    }
+  }
+  // reloj de cada parada: a qué hora del día se tomaron sus fotos
+  for (const s of stops) {
+    const h = new Array(24).fill(0);
+    for (const p of s.photos) h[new Date(p.localMs).getUTCHours()]++;
+    const mx = Math.max(...h);
+    s.hours = mx ? h.map((v) => v / mx) : null;
+  }
+
   const baseTint = (TH.tint && tintOf(coverTiles, TH.bg)) || TH.accent;
   if (TH.tint) for (const s of stops) s.tint = tintOf(s.cards, TH.bg);
   const mix3 = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
@@ -609,6 +654,8 @@ export async function createScene({
     if (b >= 0 && b < bins.length) bins[b] += n;
   }
   const binMax = Math.max(1, ...bins);
+  // cada barra lleva el color de las fotos de ese día: el histograma es también el retrato cromático del periodo
+  const binColor = cardsMode !== 'none' ? await binColors(stops, library, period, binDays, bins.length, TH.bg, TH.text) : null;
 
   const rng = mulberry32(1337);
   const stars = Array.from({ length: 260 }, () => ({ x: rng() * W, y: rng() * H, r: 0.4 + rng() * 1.3, a: 0.15 + rng() * 0.55, p: rng() * 6.28 }));
@@ -939,9 +986,9 @@ export async function createScene({
     const bw = w / bins.length, gap = bw > 6 ? 2 : bw > 3 ? 0.8 : 0.5;
     const cur = (clamp(curMs / DAYMS, period.startDay, period.endDay + 1) - period.startDay) / binDays;
     for (let i = 0; i < bins.length; i++) {
-      const hh = bins[i] ? Math.max(2, Math.sqrt(bins[i] / binMax) * hMax) : 0;
+      const hh = bins[i] ? Math.max(binColor ? 5 : 2, Math.sqrt(bins[i] / binMax) * hMax) : 0;
       if (!hh) continue;
-      ctx.fillStyle = i <= cur ? acc(1) : ink(0.2);
+      ctx.fillStyle = i <= cur ? (binColor ? rgba(binColor[i], 1) : acc(1)) : ink(0.2);
       ctx.fillRect(x0 + i * bw, base - hh, Math.max(1, bw - gap), hh);
     }
     ctx.fillStyle = ink(0.25); ctx.fillRect(x0, base + 1, w, 1);
@@ -1135,17 +1182,32 @@ export async function createScene({
     text(s.place.name || fmtCoord(s, 2), M - 4, 1236, { font: TITLE(116), maxW: W - 2 * M });
     const ctxName = s.place.city && s.place.city !== s.place.name ? s.place.city : s.place.country;
     const line = [ctxName, fmtRange(s.startMs, s.endMs, lang)].filter(Boolean).join('  ·  ').toUpperCase();
-    text(line, M, 1288, { font: MONO(25, 500), color: ink(0.8), ls: 2, maxW: W - 2 * M });
+    const side = s.hours ? 170 : 0;
+    text(line, M, 1288, { font: MONO(25, 500), color: ink(0.8), ls: 2, maxW: W - 2 * M - side });
+    if (s.hours) {
+      // 24 horas en círculo, medianoche arriba
+      const cx = W - M - 38, cy = 1296, r0 = 13;
+      ctx.beginPath(); ctx.arc(cx, cy, r0 - 3, 0, 7); ctx.strokeStyle = ink(0.28); ctx.lineWidth = 1; ctx.stroke();
+      ctx.lineWidth = 3; ctx.strokeStyle = acc(1);
+      for (let h = 0; h < 24; h++) {
+        const v = s.hours[h] * reveal;
+        if (v <= 0) continue;
+        const ang = -Math.PI / 2 + (h / 24) * 2 * Math.PI, r1 = r0 + 2 + 20 * v;
+        ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0); ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1); ctx.stroke();
+      }
+      ctx.fillStyle = ink(0.7); ctx.fillRect(cx - 0.5, cy - r0 - 26, 1, 5);
+      text('24 H', cx - 46, cy + 6, { font: MONO(17), color: soft(0.55), align: 'right', ls: 1 });
+    }
     if (spot >= 0 && !done) {
       const sp = s.spots[spot];
       const meta = `${L.spot} ${spot + 1}/${s.spots.length}  ·  ${(sp.name || '').toUpperCase()}  ·  ${nf.format(sp.n)} ${L.photos}`;
-      text(ellipsize(meta, MONO(22, 700), 1.5, W - 2 * M), M, 1326, { font: MONO(22, 700), color: hot(1), ls: 1.5 });
+      text(ellipsize(meta, MONO(22, 700), 1.5, W - 2 * M - side), M, 1326, { font: MONO(22, 700), color: hot(1), ls: 1.5 });
     } else {
       const shown = Math.round(s.n * reveal);
       let meta = `${nf.format(shown)} ${L.photos}  ·  ${s.days} ${s.days === 1 ? L.day : L.days}`;
       const extra = s.spots.length ? s.spots.map((x) => x.name).filter(Boolean) : s.moments;
       if (extra.length) meta += `  ·  ${extra.join(' / ').toUpperCase()}`;
-      text(ellipsize(meta, MONO(22), 1.5, W - 2 * M), M, 1326, { font: MONO(22), color: soft(0.5), ls: 1.5 });
+      text(ellipsize(meta, MONO(22), 1.5, W - 2 * M - side), M, 1326, { font: MONO(22), color: soft(0.5), ls: 1.5 });
     }
 
     const by = 1352, bh = 230;
@@ -1156,7 +1218,8 @@ export async function createScene({
     if (showFp && !large) footprint(s, M, by, wide ? W - 2 * M : 230, bh, reveal, done ? -1 : spot);
     if (wide && !large) { ctx.restore(); return; }
     // cartas: máximo 3 a la vista; con más localidades, las nuevas reemplazan a las viejas
-    const cw = large ? 296 : 204, ch = large ? 300 : bh, gap = large ? 36 : 24;
+    const ficha = !large && cards.some((c) => c?.exif);
+    const cw = large ? 296 : 204, ch = large ? 300 : ficha ? 176 : bh, gap = large ? 36 : 24;
     const x1 = large ? M : M + 230 + 36;
     let lastShown = -1;
     cards.forEach((_, i) => { if (done || ts >= seg.cardAt[i]) lastShown = i; });
@@ -1166,6 +1229,10 @@ export async function createScene({
       const slot = i % 3;
       const rot = [-0.035, 0.02, -0.015][slot];
       card(img, x1 + cw / 2 + slot * (cw + gap), by + ch / 2 + [4, -6, 2][slot], cw, ch, rot, a, { from: originOf(img, proj, done) });
+      if (ficha && img?.exif) {
+        const fa = clamp((a - 0.75) / 0.25), fx = x1 + slot * (cw + gap) + 2;
+        img.exif.forEach((ln, j) => text(ln, fx, by + ch + 32 + j * 24, { font: MONO(17), color: soft(0.6), alpha: fa, maxW: cw + gap - 6 }));
+      }
     });
     ctx.restore();
   }
@@ -1232,6 +1299,8 @@ export async function createScene({
       text(L.route, M - 6, 1390, { font: TITLE(190, true), maxW: W - 2 * M });
       const line = `${stats.stops} ${L.stops}  ·  ${fmtDay(period.startDay, lang, false)} – ${fmtDay(period.endDay, lang, false)}`.toUpperCase();
       text(line, M, 1458, { font: MONO(27, 700), color: acc(1), ls: 4, maxW: W - 2 * M });
+      const rk = stats.radiusKm < 10 ? stats.radiusKm.toFixed(1) : Math.round(stats.radiusKm);
+      text(`N = ${nf.format(stats.photos)} ${L.photos}  ·  ${nf.format(stats.geotagged)} ${L.gps}  ·  ${L.radius} ${rk} KM`, M, 1506, { font: MONO(22), color: soft(0.55), ls: 1.5, alpha: clamp((t - 0.5) / 0.6), maxW: W - 2 * M });
       ctx.restore();
       return;
     }
@@ -1248,7 +1317,14 @@ export async function createScene({
     ctx.save(); ctx.globalAlpha = a; ctx.translate(0, 62);
     text(period.title, M - 6, 1118, { font: TITLE(150, true), maxW: 600 });
     text(period.subtitle, W - M, 1118, { font: MONO(19, 700), color: acc(1), ls: 3, align: 'right', maxW: 330 });
-    ctx.fillStyle = ink(0.25); ctx.fillRect(M, 1150, W - 2 * M, 1);
+    if (binColor) {
+      // el periodo entero como código de barras: una franja por día (o semana) con fotos
+      const bw = (W - 2 * M) / bins.length, shown = bins.length * easeOut(clamp((ts - 1.4) / 1.6));
+      for (let i = 0; i < shown; i++) {
+        if (!bins[i]) continue;
+        ctx.fillStyle = rgba(binColor[i], 1); ctx.fillRect(M + i * bw, 1142, Math.max(1, bw - 0.4), 16);
+      }
+    } else { ctx.fillStyle = ink(0.25); ctx.fillRect(M, 1150, W - 2 * M, 1); }
     const cells = [
       [stats.totalKm, (v) => (stats.totalKm < 100 ? v.toFixed(1) : nf.format(Math.round(v))), L.km],
       stats.laps >= 0.05

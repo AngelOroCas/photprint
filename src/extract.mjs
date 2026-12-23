@@ -190,6 +190,29 @@ export function tagFaces(library, photos, meName) {
   return { name: mine[0].disp || mine[0].fname, withMe, blocked };
 }
 
+// Ajustes de cámara de unas fotos concretas: uuid → { f35, ap, sh, iso }. Mapa vacío si no hay base.
+export function loadExif(library, uuids) {
+  const out = new Map();
+  if (!uuids.length) return out;
+  let db;
+  try {
+    db = new DatabaseSync(path.join(library, 'database', 'Photos.sqlite'), { readOnly: true });
+    for (let i = 0; i < uuids.length; i += 400) {
+      const chunk = uuids.slice(i, i + 400);
+      const rows = db
+        .prepare(
+          `SELECT a.ZUUID uuid, e.ZFOCALLENGTHIN35MM f35, e.ZAPERTURE ap, e.ZSHUTTERSPEED sh, e.ZISO iso
+             FROM ZEXTENDEDATTRIBUTES e JOIN ZASSET a ON a.Z_PK = e.ZASSET
+            WHERE a.ZUUID IN (${chunk.map(() => '?').join(',')})`
+        )
+        .all(...chunk);
+      for (const r of rows) out.set(r.uuid, r);
+    }
+  } catch {}
+  db?.close();
+  return out;
+}
+
 // Miniatura JPEG que Fotos ya generó (evita decodificar HEIC / bajar originales de iCloud).
 const dirCache = new Map();
 function listDir(dir) {
