@@ -252,6 +252,49 @@ function tintOf(imgs, bg, minContrast = 5) {
   return c.map(Math.round);
 }
 
+// "Orografía" de una parada: curvas de nivel de la densidad de fotos, como un mapa topográfico
+// donde las cumbres son los sitios en los que más fotografiaste. Devuelve, por nivel, segmentos en km.
+function reliefOf(pts, half) {
+  const N = 44, ext = half * 1.25, cell = (2 * ext) / (N - 1), sig = Math.max(half * 0.11, cell * 1.2);
+  const g = new Float32Array(N * N);
+  const reach = Math.ceil((3 * sig) / cell);
+  for (const q of pts) {
+    const ci = Math.round((q.x + ext) / cell), cj = Math.round((q.y + ext) / cell);
+    for (let j = Math.max(0, cj - reach); j <= Math.min(N - 1, cj + reach); j++) {
+      for (let i = Math.max(0, ci - reach); i <= Math.min(N - 1, ci + reach); i++) {
+        const dx = i * cell - ext - q.x, dy = j * cell - ext - q.y;
+        g[j * N + i] += Math.exp(-(dx * dx + dy * dy) / (2 * sig * sig));
+      }
+    }
+  }
+  let mx = 0;
+  for (const v of g) if (v > mx) mx = v;
+  if (!(mx > 0)) return [];
+  const X = (i) => i * cell - ext, levels = [0.06, 0.16, 0.3, 0.48, 0.68, 0.86];
+  return levels.map((lv) => {
+    const th = lv * mx, segs = [];
+    for (let j = 0; j < N - 1; j++) {
+      for (let i = 0; i < N - 1; i++) {
+        const a = g[j * N + i], b = g[j * N + i + 1], c = g[(j + 1) * N + i + 1], d = g[(j + 1) * N + i];
+        const code = (a > th ? 1 : 0) | (b > th ? 2 : 0) | (c > th ? 4 : 0) | (d > th ? 8 : 0);
+        if (code === 0 || code === 15) continue;
+        // cruces en los cuatro lados de la celda
+        const T = [X(i) + ((th - a) / (b - a)) * cell, X(j)], R = [X(i + 1), X(j) + ((th - b) / (c - b)) * cell];
+        const B = [X(i) + ((th - d) / (c - d)) * cell, X(j + 1)], Lf = [X(i), X(j) + ((th - a) / (d - a)) * cell];
+        const add = (p, q) => segs.push(p[0], p[1], q[0], q[1]);
+        if (code === 1 || code === 14) add(Lf, T);
+        else if (code === 2 || code === 13) add(T, R);
+        else if (code === 4 || code === 11) add(R, B);
+        else if (code === 8 || code === 7) add(B, Lf);
+        else if (code === 3 || code === 12) add(Lf, R);
+        else if (code === 6 || code === 9) add(T, B);
+        else { add(Lf, T); add(R, B); }
+      }
+    }
+    return { lv, segs };
+  });
+}
+
 // El color de cada barra del histograma: el tono dominante de la mejor foto de ese día (o semana).
 async function binColors(stops, library, period, binDays, n, bg, text) {
   const best = new Array(n).fill(null);
@@ -537,7 +580,8 @@ export async function createScene({
       });
     }
     const ext = pts.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))).sort((a, b) => a - b);
-    s.fp = { pts, half: Math.max(0.6, (ext[Math.floor(ext.length * 0.97)] || 0.6) * 1.15) };
+    s.fp = { pts, half: Math.max(0.6, (ext[Math.floor(ext.length * 0.97)] || 0.6) * 1.15), c };
+    s.fp.relief = reliefOf(pts, s.fp.half);
 
     const prev = stops[s.index - 1], next = stops[s.index + 1];
     const near = Math.min(prev ? haversine(prev, s) : Infinity, next ? haversine(next, s) : Infinity);
@@ -823,6 +867,92 @@ export async function createScene({
     }
   }
 
+  // las mismas curvas sobre el mapa, cuando el encuadre está lo bastante cerca para que se distingan
+  function reliefOnMap(cam, proj) {
+    if (cam.seg.type !== 'dwell') return;
+    const s = cam.seg.stop, f = s.fp;
+    if ((f.half / R_EARTH) * cam.R < 46) return;
+    const a = easeOut(clamp(cam.ts / 0.9)), k = Math.cos(rad(f.c.lat)) * 111.32;
+    const P = (x, y) => proj(f.c.lon + x / k, f.c.lat + y / 110.57);
+    for (const { lv, segs } of f.relief) {
+      ctx.beginPath();
+      for (let i = 0; i < segs.length; i += 4) {
+        const p = P(segs[i], segs[i + 1]), q = P(segs[i + 2], segs[i + 3]);
+        if (p.z <= 0 || q.z <= 0) continue;
+        ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y);
+      }
+      ctx.strokeStyle = acc((0.12 + 0.3 * lv) * a); ctx.lineWidth = 1.1; ctx.stroke();
+    }
+  }
+
+  // Torres: sobre el globo, cada lugar visitado levanta una aguja proporcional a sus fotos
+  const placeMax = Math.max(1, ...places.map((p) => p.photos || 0));
+  function towers(cam, proj) {
+    const a = clamp((1500 - cam.R) / 500);
+    const seg = cam.seg;
+    if (a <= 0 || seg.type === 'cover' || seg.type === 'stat' || seg.type === 'intro') return;
+    const curStop = seg.type === 'dwell' ? seg.stop.index : seg.type === 'hop' ? seg.from.index : stops.length - 1;
+    const seen = new Map();
+    for (const s of stops) { if (s.index > curStop) break; seen.set(s.place.id, { s, n: (seen.get(s.place.id)?.n || 0) + s.n }); }
+    const grow = seg.type === 'outro' ? easeOut(clamp(cam.ts / 1.6)) : 1;
+    ctx.save(); ctx.lineCap = 'round';
+    for (const { s, n } of seen.values()) {
+      const h = (0.03 + 0.24 * Math.sqrt(n / placeMax)) * grow;
+      const p0 = proj(s.lon, s.lat), p1 = proj(s.lon, s.lat, h);
+      if (p0.z <= 0.05) continue;
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y);
+      ctx.strokeStyle = acc(0.18 * a); ctx.lineWidth = 8; ctx.stroke();
+      ctx.strokeStyle = acc(0.95 * a); ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.fillStyle = TH.dark ? `rgba(255,255,255,${0.95 * a})` : ink(a);
+      ctx.beginPath(); ctx.arc(p1.x, p1.y, 3, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Instrumentos de mapa durante una parada: grados en los bordes y barra de escala
+  function mapMarks(cam) {
+    if (cam.seg.type !== 'dwell') return;
+    const a = clamp((cam.ts - 0.25) / 0.5) * clamp((cam.dur - cam.ts) / 0.3);
+    if (a <= 0) return;
+    const step = cam.R < 1000 ? 15 : cam.R < 5000 ? 5 : 1;
+    const lbl = (v, pos, neg) => `${Math.abs(Math.round(v))}°${v >= 0 ? pos : neg}`;
+    let prev = null, n = 0;
+    for (let y = 420; y <= 850 && n < 4; y += 5) {
+      const ll = projection.invert([M + 2, y]);
+      if (!ll || !Number.isFinite(ll[1])) { prev = null; continue; }
+      const cell = Math.floor(ll[1] / step);
+      if (prev != null && cell !== prev) {
+        const v = Math.max(cell, prev) * step;
+        ctx.fillStyle = ink(0.5 * a); ctx.fillRect(M, y - 1, 10, 1.5);
+        text(lbl(v, 'N', 'S'), M + 16, y + 5, { font: MONO(17), color: soft(0.45), alpha: a });
+        n++;
+      }
+      prev = cell;
+    }
+    prev = null; n = 0;
+    for (let x = M + 150; x <= W - M - 280 && n < 4; x += 5) {
+      const ll = projection.invert([x, 884]);
+      if (!ll || !Number.isFinite(ll[0])) { prev = null; continue; }
+      const cell = Math.floor(ll[0] / step);
+      if (prev != null && cell !== prev && Math.abs(cell - prev) === 1) {
+        const v = Math.max(cell, prev) * step;
+        ctx.fillStyle = ink(0.5 * a); ctx.fillRect(x - 1, 874, 1.5, 10);
+        text(lbl(v, 'E', 'W'), x + 6, 884, { font: MONO(17), color: soft(0.45), alpha: a });
+        n++;
+      }
+      prev = cell;
+    }
+    // barra de escala
+    const pxKm = cam.R / R_EARTH;
+    const km = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].find((k) => k * pxKm >= 90) || 5000;
+    const w = km * pxKm, x1 = W - M, yb = 880;
+    if (w <= 240) {
+      ctx.fillStyle = ink(0.7 * a);
+      ctx.fillRect(x1 - w, yb, w, 1.5); ctx.fillRect(x1 - w, yb - 6, 1.5, 7); ctx.fillRect(x1 - 1.5, yb - 6, 1.5, 7);
+      text(km < 1 ? `${km * 1000} M` : `${km} KM`, x1, yb - 12, { font: MONO(17), color: soft(0.55), align: 'right', alpha: a });
+    }
+  }
+
   // anillos de distancia alrededor del centro: la referencia de escala cuando ya no hay costa que ver
   function rangeRings(cam) {
     const a = clamp((cam.R - 30000) / 40000);
@@ -1025,6 +1155,12 @@ export async function createScene({
     for (let gx = ox - Math.ceil((ox - x) / g) * g; gx < x + w; gx += g) { ctx.moveTo(gx, y); ctx.lineTo(gx, y + h); }
     for (let gy = oy - Math.ceil((oy - y) / g) * g; gy < y + h; gy += g) { ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); }
     ctx.stroke();
+    // curvas de nivel de la densidad de fotos
+    for (const { lv, segs } of s.fp.relief) {
+      ctx.beginPath();
+      for (let i = 0; i < segs.length; i += 4) { ctx.moveTo(ox + segs[i] * sc, oy - segs[i + 1] * sc); ctx.lineTo(ox + segs[i + 2] * sc, oy - segs[i + 3] * sc); }
+      ctx.strokeStyle = acc((0.16 + 0.34 * lv) * reveal); ctx.lineWidth = 1; ctx.stroke();
+    }
     // recorrido cronológico + puntos
     const pts = s.fp.pts;
     let lastP = null;
@@ -1379,9 +1515,12 @@ export async function createScene({
       ctx.fillStyle = BG(0.4); ctx.fillRect(0, 0, W, H);
     }
     rangeRings(cam);
+    reliefOnMap(cam, proj);
     drawJourney(cam, proj, t);
+    towers(cam, proj);
     spotLabel(cam, proj);
     scrims(cam);
+    mapMarks(cam);
 
     // fecha "actual" del relato
     let curMs = period.startDay * DAYMS, hAlpha = 1;

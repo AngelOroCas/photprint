@@ -206,6 +206,9 @@ Además de la huella y los kilómetros, el video dibuja con la metadata de las p
 - **Ficha técnica** bajo cada foto: hora local, focal equivalente y apertura.
 - **Histograma cromático**: cada barra de la cabecera lleva el color dominante de la mejor foto de ese día, y en el cierre el periodo entero queda como un código de barras.
 - **Reloj de cada parada**: un dial de 24 horas (medianoche arriba) con la hora a la que fotografiaste ahí.
+- **Relieve de fotos**: curvas de nivel de la densidad de fotos en la huella de cada parada (y sobre el mapa cuando el encuadre está cerca), como un mapa topográfico donde las cumbres son los sitios en que más fotografiaste.
+- **Torres**: sobre el globo, cada lugar visitado levanta una aguja proporcional a sus fotos.
+- **Instrumentos de mapa**: grados de latitud y longitud en los bordes y una barra de escala en cada parada.
 - **Nota de método** al empezar el recorrido: cuántas fotos, cuántas con GPS y el radio con el que se agrupan las paradas.
 
 Si la biblioteca no guarda un dato (por ejemplo, fotos sin ajustes de cámara), esa pieza no se dibuja.
