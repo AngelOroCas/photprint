@@ -228,6 +228,15 @@ Cada render escribe `out/wrapped_<periodo>_cover.json` con las fotos del mosaico
 
 Solo cambia esa casilla: entra otra foto del mismo tipo (paisaje o retrato), del mismo lugar si la hay y de otro momento, para que no sea su gemela.
 
+### Cambiar una foto de una parada
+
+Cada render escribe también `out/wrapped_<periodo>_cards.json` con las fotos de cada parada. Con sus identificadores puedes hacer dos cosas en tu configuración, y en ambos casos el resto del video queda igual:
+
+```jsonc
+"cardExclude": ["<uuid>"],                 // fuera esta foto: entra otra del mismo tipo, de esa parada y de otro momento
+"cardSwap": { "<uuid actual>": "<uuid>" }  // esta foto por esta otra, la que tú elijas del periodo
+```
+
 ### Reglas por parada
 
 Para afinar las fotos de una parada concreta sin afectar al resto, añade `stopRules` a tu configuración (requiere `"me"`):

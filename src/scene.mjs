@@ -402,7 +402,7 @@ async function bestCard(photos, library, used, apartMs = 0, minSide = 640, mix =
   return null;
 }
 
-async function pickCards(stops, library) {
+async function pickCards(stops, library, exclude = new Set(), swap = {}) {
   const mix = mixer(stops.some((s) => s.photos.some((p) => p.me)));
   for (const s of stops) {
     const used = new Map();
@@ -423,6 +423,26 @@ async function pickCards(stops, library) {
         const slice = s.photos.slice(Math.floor((j * s.photos.length) / k), Math.floor(((j + 1) * s.photos.length) / k));
         const c = await bestCard(slice, library, used, 0, 640, mix);
         if (c) s.cards.push(c);
+      }
+    }
+  }
+  // Cambios puntuales pedidos en la configuración: solo se toca esa foto, el resto queda como estaba.
+  // swap: esta foto por esta otra. exclude: esta foto fuera; entra otra del mismo tipo, de la misma parada y de otro momento.
+  const SCENE = 3 * 3600e3;
+  const all = new Map(stops.flatMap((s) => s.photos).map((p) => [p.uuid, p]));
+  for (const s of stops) {
+    for (let i = 0; i < s.cards.length; i++) {
+      const cur = s.cards[i];
+      if (!cur) continue;
+      const used = new Map(s.cards.filter(Boolean).map((c) => [c.uuid, c.localMs]));
+      if (swap[cur.uuid] && all.has(swap[cur.uuid])) {
+        const c = await bestCard([{ ...all.get(swap[cur.uuid]), skipCard: false, dull: false }], library, new Map());
+        if (c) s.cards[i] = c;
+      } else if (exclude.has(cur.uuid)) {
+        const kind = kindOf(all.get(cur.uuid)), same = { want: () => kind, took() {} };
+        const pool = (s.spots.length ? s.spots[i]?.photos || s.photos : s.photos).filter((p) => !exclude.has(p.uuid) && Math.abs(p.localMs - cur.localMs) > SCENE);
+        const c = await bestCard(pool, library, used, SCENE, 640, same);
+        if (c) s.cards[i] = c;
       }
     }
   }
@@ -503,7 +523,7 @@ function minAlphaFor(fg, bg, ratio) {
 
 export async function createScene({
   journey, period, lang = 'es', library, theme, template,
-  showPhotos = true, wrapped = true, duration: targetDuration, maxDuration = 80, scale = 1, credit = '', pace = 1, flow = false, coverExclude = [],
+  showPhotos = true, wrapped = true, duration: targetDuration, maxDuration = 80, scale = 1, credit = '', pace = 1, flow = false, coverExclude = [], cardExclude = [], cardSwap = {},
 }) {
   registerFonts();
   const L = T[lang] || T.es;
@@ -534,7 +554,7 @@ export async function createScene({
   };
   const relief = TH.relief === 0 ? null : await loadRelief();
   const graticules = new Map([15, 5, 1].map((s) => [s, geoGraticule().step([s, s])()]));
-  if (cardsMode !== 'none') await pickCards(stops, library);
+  if (cardsMode !== 'none') await pickCards(stops, library, new Set(cardExclude), cardSwap);
   else for (const s of stops) s.cards = [];
 
   // El arranque: un dato por escena, antes del recorrido. Solo entran los que dicen algo en este periodo.
@@ -1744,5 +1764,6 @@ export async function createScene({
 
   // cover: identificadores de las fotos del mosaico, en orden de lectura (para poder vetar alguna)
   // posterTime: el cuadro que sirve de imagen fija (el cierre con los datos, no los créditos)
-  return { canvas, draw, duration, posterTime: duration - END - 0.05, segments, W: canvas.width, H: canvas.height, cover: coverTiles.map((c) => c.uuid) };
+  return { canvas, draw, duration, posterTime: duration - END - 0.05, segments, W: canvas.width, H: canvas.height, cover: coverTiles.map((c) => c.uuid),
+    cards: stops.flatMap((s) => s.cards.map((c, i) => ({ parada: s.index + 1, lugar: s.place.name, foto: i + 1, uuid: c?.uuid || null }))) };
 }
