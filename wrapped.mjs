@@ -38,7 +38,7 @@ Paradas
   --max-stops <n>           tope de paradas con radio automático (24)
 
 Estilo
-  --theme <nombre>          noche (por defecto) · papel · terminal · atardecer
+  --theme <nombre>          noche (por defecto) · papel · terminal · atardecer · misterio
   --template <nombre>       clasico (huella + fotos) · postal (fotos grandes) · datos (sin fotos)
 
 Video

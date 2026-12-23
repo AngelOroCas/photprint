@@ -42,6 +42,16 @@ export const THEMES = {
     dots: '#ff9db0', atmo: [255, 110, 150], limb: [10, 3, 12, 0.6], stars: true,
     cardFrame: '#ffede2', title: SERIF,
   },
+  // penumbra: casi negro, con grano y viñeta; el acento lo ponen tus fotos, lugar por lugar
+  misterio: {
+    dark: true,
+    bg: [7, 8, 11], text: [232, 226, 214], accent: [201, 169, 110], hot: [214, 122, 104],
+    ocean: ['#0f1722', '#04060a'], land: '#151d28',
+    coast: 'rgba(170,190,210,0.3)', border: 'rgba(170,190,210,0.1)', grat: 'rgba(150,170,200,0.05)',
+    dots: '#52647a', atmo: [86, 112, 148], limb: [1, 2, 4, 0.72], stars: true,
+    cardFrame: '#e9e2d3', title: SERIF,
+    tint: true, grain: 0.11, vignette: 0.42,
+  },
 };
 
 export const TEMPLATES = {

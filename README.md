@@ -119,6 +119,7 @@ node wrapped.mjs --year 2025                          # 3. render final (unos mi
 | --- | --- |
 | `noche` | azul noche, ámbar y crema (por defecto) |
 | `papel` | atlas impreso: papel, tinta, bermellón y mar azul |
+| `misterio` | penumbra con grano y viñeta; el acento y el halo del globo toman el color dominante de tus fotos de cada lugar |
 | `terminal` | fósforo verde, todo monoespaciado |
 | `atardecer` | ciruela, coral y oro |
 
@@ -154,7 +155,7 @@ Con `--me` (o `"me"` en la configuración), una foto con personas en primer plan
 
 | Opción | Por defecto | |
 | --- | --- | --- |
-| `--pace <ritmo>` | `normal` | `viaje` (fluye: las paradas de paso duran poco, las de muchas fotos se quedan más, y la cámara sigue avanzando hacia el siguiente destino), `rapido` (todo a 0.65×), `normal` o `lento` (1.35×) |
+| `--pace <ritmo>` | `normal` | `viaje` (fluye: las paradas de paso duran poco, las de muchas fotos se quedan más, la cámara sigue avanzando hacia el siguiente destino y cada salida de casa abre un capítulo con título y fechas), `rapido` (todo a 0.65×), `normal` o `lento` (1.35×) |
 | `--duration <seg>` | automático | duración total objetivo, con la portada y los datos incluidos (unos 17 s en un año con viajes) |
 | `--fps <n>` | 30 | |
 | `--scale <f>` | 1 | `0.5` = borrador rápido a media resolución |

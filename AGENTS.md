@@ -30,7 +30,7 @@ node wrapped.mjs --year <AAAA>                        # 3. render final: varios 
    - quiere más detalle dentro de las ciudades → `--detail 2` o `3`;
    - quiere solo un viaje → `--from` / `--to`; solo una ciudad → `--city "<nombre>"`;
    - no quiere fotos donde no sale él/ella → `--me "<su nombre en Fotos → Personas>"` (o `"me"` en la configuración). Si el nombre no existe, el error lista los disponibles;
-   - estilo → `--theme noche|papel|terminal|atardecer`, `--template clasico|postal|datos`.
+   - estilo → `--theme noche|papel|terminal|atardecer|misterio`, ritmo → `--pace viaje|rapido|normal|lento`, `--template clasico|postal|datos`.
 3. **Previsualiza con `--stills --scale 0.5`** antes del render final. Para un instante concreto: `--frame <segundos>`.
 4. **Render final** y entrega las rutas de `out/*.mp4` y `out/*_poster.png`.
 

@@ -21,7 +21,7 @@ const R_FLAT = 60000; // a partir de aquí la esfera ya es "plana": se evita dib
 
 const T = {
   es: {
-    stop: 'PARADA', back: 'DE VUELTA', photos: 'FOTOS', days: 'DÍAS', day: 'DÍA', transit: 'EN TRÁNSITO',
+    stop: 'PARADA', chapter: 'CAPÍTULO', back: 'DE VUELTA', photos: 'FOTOS', days: 'DÍAS', day: 'DÍA', transit: 'EN TRÁNSITO',
     footprint: 'HUELLA', coords: 'COORDENADAS', stops: 'PARADAS', spot: 'LOCALIDAD',
     km: 'KM RECORRIDOS', laps: 'VUELTAS AL MUNDO', countries: 'PAÍSES', country: 'PAÍS', places: 'LUGARES', place: 'LUGAR',
     away: 'DÍAS DE VIAJE', far: 'MÁS LEJOS DE CASA', busiest: 'DÍA MÁS FOTOGRAFIADO',
@@ -29,7 +29,7 @@ const T = {
     sig: 'PHOTPRINT · DIBUJADO CON LA METADATA DE MIS FOTOS',
   },
   en: {
-    stop: 'STOP', back: 'BACK AGAIN', photos: 'PHOTOS', days: 'DAYS', day: 'DAY', transit: 'IN TRANSIT',
+    stop: 'STOP', chapter: 'CHAPTER', back: 'BACK AGAIN', photos: 'PHOTOS', days: 'DAYS', day: 'DAY', transit: 'IN TRANSIT',
     footprint: 'FOOTPRINT', coords: 'COORDINATES', stops: 'STOPS', spot: 'SPOT',
     km: 'KM TRAVELED', laps: 'TIMES AROUND EARTH', countries: 'COUNTRIES', country: 'COUNTRY', places: 'PLACES', place: 'PLACE',
     away: 'DAYS AWAY', far: 'FARTHEST FROM HOME', busiest: 'MOST PHOTOGRAPHED DAY',
@@ -225,6 +225,33 @@ function tooDark(cv) {
   return sum / 256 < 26;
 }
 
+// El color dominante de un grupo de fotos (el tono saturado que más pesa), llevado a un
+// valor que se lea como acento sobre el fondo del tema. null si las fotos no tienen color claro.
+function tintOf(imgs, bg) {
+  const bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  const t = createCanvas(24, 24), x = t.getContext('2d');
+  for (const img of imgs) {
+    if (!img) continue;
+    x.drawImage(img, 0, 0, 24, 24);
+    const d = x.getImageData(0, 0, 24, 24).data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      if (mx < 64 || (mx - mn) / mx < 0.28) continue;
+      let h = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
+      if (h < 0) h += 6;
+      const w = ((mx - mn) / mx) * (mx / 255), bin = bins[Math.min(11, Math.floor(h * 2))];
+      bin.w += w; bin.r += r * w; bin.g += g * w; bin.b += b * w;
+    }
+  }
+  const best = bins.reduce((a, c) => (c.w > a.w ? c : a));
+  if (best.w < 4) return null;
+  let c = [best.r / best.w, best.g / best.w, best.b / best.w];
+  const toward = luminance(bg) < 0.3 ? 255 : 0;
+  for (let i = 0; i < 20 && contrast(c, bg) < 5; i++) c = c.map((v) => v + (toward - v) * 0.08);
+  return c.map(Math.round);
+}
+
 // La mejor foto (según los puntajes de Fotos) de un grupo.
 async function bestCard(photos, library, used, apartMs = 0, minSide = 640, mix = null) {
   // apartMs: separación mínima respecto a fotos ya elegidas, para no repetir la misma escena
@@ -247,11 +274,12 @@ async function bestCard(photos, library, used, apartMs = 0, minSide = 640, mix =
       if (tooDark(cv)) { dark ||= { p, cv }; continue; }
       used.set(p.uuid, p.localMs);
       mix?.took(kindOf(p));
+      cv.geo = { lon: p.lon, lat: p.lat };
       return cv;
     } catch {}
   }
   // si todo lo que hay es oscuro, mejor eso que nada
-  if (dark) { used.set(dark.p.uuid, dark.p.localMs); mix?.took(kindOf(dark.p)); return dark.cv; }
+  if (dark) { used.set(dark.p.uuid, dark.p.localMs); mix?.took(kindOf(dark.p)); dark.cv.geo = { lon: dark.p.lon, lat: dark.p.lat }; return dark.cv; }
   return null;
 }
 
@@ -355,7 +383,9 @@ export async function createScene({
   // texto secundario: nunca por debajo de 4.5:1 contra el fondo del tema (WCAG AA), sea cual sea el tema
   const softMin = minAlphaFor(TH.text, TH.bg, 4.5);
   const soft = (a) => ink(Math.max(a, softMin));
-  const acc = (a) => rgba(TH.accent, a);
+  // en un tema con `tint`, el acento y el halo toman el color de las fotos del lugar donde va el relato
+  let ACC = TH.accent, ATMO = TH.atmo;
+  const acc = (a) => rgba(ACC, a);
   const hot = (a) => rgba(TH.hot, a);
   const BG = (a) => rgba(TH.bg, a);
   const TITLE = (px, italic = false) => TH.title(px, italic);
@@ -417,6 +447,33 @@ export async function createScene({
   }
   const coverTiles = wrapped && cardsMode !== 'none' ? await pickHeroes(journey, statScenes, library) : [];
 
+  const baseTint = (TH.tint && tintOf(coverTiles, TH.bg)) || TH.accent;
+  if (TH.tint) for (const s of stops) s.tint = tintOf(s.cards, TH.bg);
+  const mix3 = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
+
+  // Capítulos (modo viaje): cada salida de casa es un viaje con nombre propio
+  const chapters = [];
+  if (flow && journey.home) {
+    let run = null;
+    for (const s of stops) {
+      if (s.place.id === journey.home.id) { run = null; continue; }
+      if (!run) { run = { stops: [] }; chapters.push(run); }
+      run.stops.push(s);
+    }
+    if (chapters.length < 2) chapters.length = 0;
+    chapters.forEach((ch, i) => {
+      const names = [...new Set(ch.stops.map((s) => s.place.name).filter(Boolean))];
+      const byCountry = new Map();
+      for (const s of ch.stops) byCountry.set(s.place.country, (byCountry.get(s.place.country) || 0) + s.n);
+      const top = [...byCountry].sort((a, b) => b[1] - a[1])[0]?.[0];
+      ch.index = i;
+      ch.title = names.length === 1 ? names[0] : top && top !== journey.home.country ? top : names.slice(0, 2).join(' · ');
+      ch.sub = `${fmtRange(ch.stops[0].startMs, ch.stops[ch.stops.length - 1].endMs, lang)}  ·  ${names.length} ${names.length === 1 ? L.place : L.places}`.toUpperCase();
+      ch.tint = (TH.tint && tintOf(ch.stops.flatMap((s) => s.cards), TH.bg)) || null;
+      ch.stops[0].chapter = ch;
+    });
+  }
+
   // por parada: huella local (km) y niveles de zoom
   for (const s of stops) {
     const c = centroid(s.photos);
@@ -459,7 +516,7 @@ export async function createScene({
   stops.forEach((s, i) => {
     if (i > 0) {
       const km = s.kmFromPrev;
-      raw.push({ type: 'hop', from: stops[i - 1], to: s, km, dur: flow ? 0.8 + 0.4 * Math.log10(1 + km / 50) : 1.0 + 0.55 * Math.log10(1 + km / 50), interp: geoInterpolate([stops[i - 1].lon, stops[i - 1].lat], [s.lon, s.lat]) });
+      raw.push({ type: 'hop', from: stops[i - 1], to: s, km, dur: flow ? 0.8 + 0.4 * Math.log10(1 + km / 50) + (s.chapter ? 1.5 : 0) : 1.0 + 0.55 * Math.log10(1 + km / 50), interp: geoInterpolate([stops[i - 1].lon, stops[i - 1].lat], [s.lon, s.lat]) });
     }
     const n = s.spots.length;
     // en modo viaje una parada de paso dura poco y una con muchas fotos se queda más
@@ -485,7 +542,7 @@ export async function createScene({
     if (s.type === 'dwell') {
       seg.ov = s.ov * k; seg.sd = s.sd * k;
       const n = s.stop.spots.length;
-      seg.cardAt = s.stop.cards.map((_, i) => (n ? seg.ov + i * seg.sd + seg.sd * 0.42 : (flow || pace < 1 ? 0.22 + i * 0.22 : 0.3 + i * 0.28)));
+      seg.cardAt = s.stop.cards.map((_, i) => (n ? seg.ov + i * seg.sd + seg.sd * 0.42 : (flow || pace < 1 ? 0.15 + i * 0.2 : 0.3 + i * 0.28)));
       s.stop.seg = seg;
     }
     segments.push(seg);
@@ -662,9 +719,9 @@ export async function createScene({
       }
       if (TH.atmo) {
         const g = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.2);
-        g.addColorStop(0, rgba(TH.atmo, 0.34));
-        g.addColorStop(0.35, rgba(TH.atmo, 0.1));
-        g.addColorStop(1, rgba(TH.atmo, 0));
+        g.addColorStop(0, rgba(ATMO, 0.34));
+        g.addColorStop(0.35, rgba(ATMO, 0.1));
+        g.addColorStop(1, rgba(ATMO, 0));
         ctx.fillStyle = g;
         ctx.beginPath(); ctx.arc(cx, cy, R * 1.2, 0, 7); ctx.fill();
       }
@@ -950,10 +1007,20 @@ export async function createScene({
   }
 
   // caption: pie tipo polaroid dentro del marco, { title, sub }
-  function card(img, cx, cy, w, h, rot, a, { zoom = 1, caption } = {}) {
+  function card(img, cx, cy, w, h, rot, a, { zoom = 1, caption, from } = {}) {
     if (a <= 0 || !img) return;
     // entra fundiéndose y asentándose, sin rebote
-    const e = easeOut(clamp(a)), s = 0.9 + 0.1 * e;
+    let e = easeOut(clamp(a)), s = 0.9 + 0.1 * e;
+    if (from && a < 1) {
+      // nace del punto del mapa donde se tomó y viaja hasta su sitio
+      e = easeInOut(clamp(a)); s = 0.07 + 0.93 * e;
+      ctx.save();
+      ctx.globalAlpha *= (1 - e) * 0.9;
+      ctx.beginPath(); ctx.arc(from.x, from.y, 6 + 34 * clamp(a * 1.6), 0, 7); ctx.strokeStyle = acc(1); ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(lerp(from.x, cx, e), lerp(from.y, cy, e)); ctx.strokeStyle = acc(0.5); ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.restore();
+      cx = lerp(from.x, cx, e); cy = lerp(from.y, cy, e) - (1 - e) * 22;
+    }
     const b = w > 320 ? 10 : 6, foot = caption ? 74 : 0;
     ctx.save();
     ctx.globalAlpha *= clamp(a / 0.6);
@@ -1045,7 +1112,15 @@ export async function createScene({
     ctx.restore();
   }
 
-  function dwellPanel(s, alpha, ts, done, spot = -1) {
+  // dónde cae en pantalla el lugar de una foto (si está a la vista, sobre el mapa)
+  function originOf(img, proj, done) {
+    if (done || !proj || !img?.geo) return null;
+    const o = proj(img.geo.lon, img.geo.lat);
+    if (o.z <= 0 || o.x < 30 || o.x > W - 30 || o.y < 240 || o.y > 1040) return null;
+    return o;
+  }
+
+  function dwellPanel(s, alpha, ts, done, spot = -1, proj = null) {
     if (alpha <= 0) return;
     const seg = s.seg;
     ctx.save();
@@ -1090,7 +1165,7 @@ export async function createScene({
       const a = done ? 1 : clamp((ts - seg.cardAt[i]) / 0.4);
       const slot = i % 3;
       const rot = [-0.035, 0.02, -0.015][slot];
-      card(img, x1 + cw / 2 + slot * (cw + gap), by + ch / 2 + [4, -6, 2][slot], cw, ch, rot, a);
+      card(img, x1 + cw / 2 + slot * (cw + gap), by + ch / 2 + [4, -6, 2][slot], cw, ch, rot, a, { from: originOf(img, proj, done) });
     });
     ctx.restore();
   }
@@ -1107,6 +1182,44 @@ export async function createScene({
     const route = `${seg.from.place.name || '·'}  →  ${seg.to.place.name || '·'}`.toUpperCase();
     text(route, M, 1288, { font: MONO(25, 500), color: ink(0.8), ls: 2, maxW: W - 2 * M });
     ctx.restore();
+  }
+
+  function chapterPanel(ch, ts, dur) {
+    const a = Math.min(clamp((ts - 0.1) / 0.6), clamp((dur - 0.3 - ts) / 0.5));
+    if (a <= 0) return;
+    ctx.save();
+    ctx.fillStyle = BG(0.62 * a); ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = a;
+    const rise = (1 - easeOut(clamp((ts - 0.1) / 1.1))) * 26;
+    const pad = (v) => String(v).padStart(2, '0');
+    text(`${L.chapter} ${pad(ch.index + 1)} / ${pad(chapters.length)}`, W / 2, 712 + rise, { font: MONO(23, 700), color: acc(1), align: 'center', ls: 8 });
+    text(ch.title, W / 2, 876 + rise, { font: TITLE(ch.title.length <= 10 ? 190 : 124, true), align: 'center', maxW: W - 2 * M });
+    const lw = 120 * easeOut(clamp((ts - 0.4) / 0.9));
+    ctx.fillStyle = acc(0.8); ctx.fillRect(W / 2 - lw, 930 + rise, 2 * lw, 1.5);
+    text(ch.sub, W / 2, 990 + rise, { font: MONO(23, 500), color: ink(0.82), align: 'center', ls: 3, alpha: clamp((ts - 0.5) / 0.6), maxW: W - 2 * M });
+    ctx.restore();
+  }
+
+  // grano y viñeta: quitan el aire de gráfico de computadora
+  const grains = TH.grain ? Array.from({ length: 4 }, () => {
+    const g = createCanvas(360, 640), gx = g.getContext('2d'), im = gx.createImageData(360, 640);
+    for (let i = 0; i < im.data.length; i += 4) { const v = 128 + (rng() - 0.5) * 150; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
+    gx.putImageData(im, 0, 0);
+    return g;
+  }) : [];
+  function finish(t) {
+    if (TH.vignette) {
+      ctx.save(); ctx.translate(W / 2, H * 0.47); ctx.scale(1, H / W);
+      const g = ctx.createRadialGradient(0, 0, 330, 0, 0, 780);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${TH.vignette})`);
+      ctx.fillStyle = g; ctx.fillRect(-W, -W, 2 * W, 2 * W);
+      ctx.restore();
+    }
+    if (grains.length) {
+      ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = TH.grain;
+      ctx.drawImage(grains[Math.floor(t * 12) % 4], 0, 0, W, H);
+      ctx.restore();
+    }
   }
 
   function introPanel(t) {
@@ -1193,6 +1306,11 @@ export async function createScene({
     const cam = camera(t);
     const { seg, u, ts, dur } = cam;
     const proj = makeProj(cam);
+    if (TH.tint) {
+      const of = (st) => st.tint || baseTint;
+      ACC = seg.type === 'dwell' ? of(seg.stop) : seg.type === 'hop' ? (seg.to.chapter?.tint && ts < dur - 0.5 ? seg.to.chapter.tint : mix3(of(seg.from), of(seg.to), cam.e)) : baseTint;
+      if (TH.atmo) ATMO = mix3(TH.atmo, ACC, 0.6);
+    }
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     ctx.globalAlpha = 1;
     ctx.fillStyle = BG(1); ctx.fillRect(0, 0, W, H);
@@ -1226,9 +1344,10 @@ export async function createScene({
     if (seg.type === 'cover') coverPanel(ts, dur);
     else if (seg.type === 'stat') statPanel(seg, ts, dur);
     else if (seg.type === 'intro') introPanel(ts);
-    else if (seg.type === 'dwell') dwellPanel(seg.stop, clamp(ts / 0.35), ts, false, cam.spot);
+    else if (seg.type === 'dwell') dwellPanel(seg.stop, clamp(ts / 0.35), ts, false, cam.spot, proj);
     else if (seg.type === 'hop') {
       dwellPanel(seg.from, 1 - clamp(ts / 0.25), 0, true);
+      if (seg.to.chapter) chapterPanel(seg.to.chapter, ts, dur);
       hopPanel(seg, Math.min(clamp((ts - 0.22) / 0.3), clamp((dur - ts) / 0.22)), u);
     } else {
       dwellPanel(last, 1 - clamp(ts / 0.4), 0, true);
@@ -1236,6 +1355,7 @@ export async function createScene({
       creditMark(ts);
     }
     // en la portada caería encima de las fotos, donde no se lee
+    finish(t);
     if (seg.type !== 'cover') text(L.sig, W / 2, 1846, { font: MONO(17), color: soft(0.28), align: 'center', ls: 3 });
   }
 
