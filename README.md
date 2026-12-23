@@ -154,6 +154,7 @@ Con `--me` (o `"me"` en la configuración), una foto con personas en primer plan
 
 | Opción | Por defecto | |
 | --- | --- | --- |
+| `--pace <ritmo>` | `normal` | `rapido` (viaje ágil: el recorrido va a 0.65× y las fotos pasan como un guiño), `normal` o `lento` (1.35×, para detenerse en cada parada) |
 | `--duration <seg>` | automático | duración total objetivo, con la portada y los datos incluidos (unos 17 s en un año con viajes) |
 | `--fps <n>` | 30 | |
 | `--scale <f>` | 1 | `0.5` = borrador rápido a media resolución |
@@ -196,6 +197,10 @@ cp photprint.config.example.json photprint.config.json
 ```
 
 Un tema propio hereda de `base` y sobreescribe lo que quieras; las claves disponibles están en [`src/themes.mjs`](src/themes.mjs) (`bg`, `text`, `accent`, `hot`, `ocean`, `land`, `coast`, …; añade `"mono": true` para títulos monoespaciados). Una plantilla combina `footprint` (`box`, `wide`, `none`) y `cards` (`small`, `large`, `none`).
+
+### Paisajes y retratos
+
+Si le dices quién eres (`--me` o `"me"`), las fotos se reparten mitad paisajes (sin caras) y mitad retratos tuyos, alternando. Sin `--me` se eligen solo por puntaje. Las fotos casi negras se descartan si hay otra opción.
 
 ### Reglas por parada
 
