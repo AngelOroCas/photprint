@@ -155,7 +155,7 @@ Con `--me` (o `"me"` en la configuración), una foto con personas en primer plan
 
 | Opción | Por defecto | |
 | --- | --- | --- |
-| `--pace <ritmo>` | `normal` | `viaje` (fluye: las paradas de paso duran poco, las de muchas fotos se quedan más, la cámara sigue avanzando hacia el siguiente destino y cada salida de casa abre un capítulo con título y fechas), `rapido` (todo a 0.65×), `normal` o `lento` (1.35×) |
+| `--pace <ritmo>` | `normal` | `viaje` (fluye: las paradas de paso duran poco, las de muchas fotos se quedan más, la cámara sigue avanzando hacia el siguiente destino y cada salida de casa se presenta como un viaje con su título y sus fechas), `rapido` (todo a 0.65×), `normal` o `lento` (1.35×) |
 | `--duration <seg>` | automático | duración total objetivo, con la portada y los datos incluidos (unos 17 s en un año con viajes) |
 | `--fps <n>` | 30 | |
 | `--scale <f>` | 1 | `0.5` = borrador rápido a media resolución |
@@ -203,7 +203,7 @@ Un tema propio hereda de `base` y sobreescribe lo que quieras; las claves dispon
 
 Además de la huella y los kilómetros, el video dibuja con la metadata de las propias fotos:
 
-- **Ficha técnica** bajo cada foto: hora local, focal equivalente, apertura, velocidad e ISO.
+- **Ficha técnica** bajo cada foto: hora local, focal equivalente y apertura.
 - **Histograma cromático**: cada barra de la cabecera lleva el color dominante de la mejor foto de ese día, y en el cierre el periodo entero queda como un código de barras.
 - **Reloj de cada parada**: un dial de 24 horas (medianoche arriba) con la hora a la que fotografiaste ahí.
 - **Nota de método** al empezar el recorrido: cuántas fotos, cuántas con GPS y el radio con el que se agrupan las paradas.
@@ -212,7 +212,7 @@ Si la biblioteca no guarda un dato (por ejemplo, fotos sin ajustes de cámara), 
 
 ### Paisajes y retratos
 
-Si le dices quién eres (`--me` o `"me"`), las fotos se reparten mitad paisajes (sin caras) y mitad retratos tuyos, alternando. En el mosaico de la portada eso forma un damero de paisajes y retratos. Sin `--me` se eligen solo por puntaje. Las fotos casi negras se descartan si hay otra opción.
+Si le dices quién eres (`--me` o `"me"`), las fotos se reparten mitad paisajes (sin caras) y mitad retratos tuyos de cuerpo entero o casi, alternando. Las selfies y los primeros planos solo entran si en esa parada no hay otra cosa. En el mosaico de la portada eso forma un damero de paisajes y retratos. Sin `--me` se eligen solo por puntaje. Las fotos casi negras se descartan si hay otra opción.
 
 ### Reglas por parada
 

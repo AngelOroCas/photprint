@@ -168,14 +168,20 @@ export function tagFaces(library, photos, meName) {
     const chunk = uuids.slice(i, i + 400);
     const rows = db
       .prepare(
-        `SELECT a.ZUUID uuid, f.ZPERSONFORFACE person, f.ZSIZE size
+        `SELECT a.ZUUID uuid, f.ZPERSONFORFACE person, f.ZSIZE size, f.ZBODYHEIGHT body, a.ZDERIVEDCAMERACAPTUREDEVICE cam
            FROM ZDETECTEDFACE f JOIN ZASSET a ON a.Z_PK = f.ZASSETFORFACE
           WHERE f.ZSIZE > 0 AND COALESCE(f.ZHIDDEN, 0) = 0 AND a.ZUUID IN (${chunk.map(() => '?').join(',')})`
       )
       .all(...chunk);
     for (const r of rows) {
       const p = byUuid.get(r.uuid);
-      if (mePks.has(r.person)) p.me = true;
+      if (mePks.has(r.person)) {
+        p.me = true;
+        // retrato de cuerpo entero o casi: cámara trasera y un cuerpo que ocupa buena parte del cuadro
+        // y mide varias veces lo que la cara (en una selfie el cuerpo sale cortado)
+        const whole = r.body > 0 ? r.body >= 0.3 && r.body / r.size >= 4.5 : r.size >= 0.03 && r.size <= 0.09;
+        if (r.cam !== 1 && whole) p.full = true;
+      }
       if (r.size >= MIN_FACE) p.people = true;
       if (r.size >= 0.03) p.faces = (p.faces || 0) + 1; // para distinguir parejas de grupos
     }

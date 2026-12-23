@@ -21,7 +21,7 @@ const R_FLAT = 60000; // a partir de aquí la esfera ya es "plana": se evita dib
 
 const T = {
   es: {
-    stop: 'PARADA', gps: 'CON GPS', radius: 'RADIO DE PARADA', chapter: 'CAPÍTULO', back: 'DE VUELTA', photos: 'FOTOS', days: 'DÍAS', day: 'DÍA', transit: 'EN TRÁNSITO',
+    stop: 'PARADA', gps: 'CON GPS', radius: 'RADIO DE PARADA', chapter: 'VIAJE', back: 'DE VUELTA', photos: 'FOTOS', days: 'DÍAS', day: 'DÍA', transit: 'EN TRÁNSITO',
     footprint: 'HUELLA', coords: 'COORDENADAS', stops: 'PARADAS', spot: 'LOCALIDAD',
     km: 'KM RECORRIDOS', laps: 'VUELTAS AL MUNDO', countries: 'PAÍSES', country: 'PAÍS', places: 'LUGARES', place: 'LUGAR',
     away: 'DÍAS DE VIAJE', far: 'MÁS LEJOS DE CASA', busiest: 'DÍA MÁS FOTOGRAFIADO',
@@ -29,7 +29,7 @@ const T = {
     sig: 'PHOTPRINT · DIBUJADO CON LA METADATA DE MIS FOTOS',
   },
   en: {
-    stop: 'STOP', gps: 'GEOTAGGED', radius: 'STOP RADIUS', chapter: 'CHAPTER', back: 'BACK AGAIN', photos: 'PHOTOS', days: 'DAYS', day: 'DAY', transit: 'IN TRANSIT',
+    stop: 'STOP', gps: 'GEOTAGGED', radius: 'STOP RADIUS', chapter: 'TRIP', back: 'BACK AGAIN', photos: 'PHOTOS', days: 'DAYS', day: 'DAY', transit: 'IN TRANSIT',
     footprint: 'FOOTPRINT', coords: 'COORDINATES', stops: 'STOPS', spot: 'SPOT',
     km: 'KM TRAVELED', laps: 'TIMES AROUND EARTH', countries: 'COUNTRIES', country: 'COUNTRY', places: 'PLACES', place: 'PLACE',
     away: 'DAYS AWAY', far: 'FARTHEST FROM HOME', busiest: 'MOST PHOTOGRAPHED DAY',
@@ -205,8 +205,8 @@ function landDots(land, n = 30000) {
   return dots;
 }
 
-// retrato: sales tú; paisaje: no hay caras. Lo demás (gente sin ti) no cuenta para la mezcla.
-const kindOf = (p) => (p.me ? 'port' : !p.faces && !p.people ? 'land' : 'other');
+// retrato: sales tú de cuerpo entero o casi; paisaje: no hay caras. Lo demás (selfies, primeros planos) solo entra si no hay otra cosa.
+const kindOf = (p) => (p.full ? 'port' : !p.faces && !p.people ? 'land' : 'other');
 // Reparte las fotos elegidas mitad paisajes, mitad retratos. Solo aplica si se sabe quién eres (--me).
 function mixer(on) {
   const n = { land: 0, port: 0 };
@@ -280,7 +280,9 @@ async function bestCard(photos, library, used, apartMs = 0, minSide = 640, mix =
   const far = (p) => !apartMs || [...used.values()].every((t) => Math.abs(t - p.localMs) > apartMs);
   const pool = photos.filter((p) => !p.video && !p.shot && !p.dull && !p.skipCard && !used.has(p.uuid) && far(p)).sort((a, b) => b.score + (b.cardBoost || 0) - (a.score + (a.cardBoost || 0)));
   const want = mix?.want();
-  const ranked = want ? [...pool.filter((p) => kindOf(p) === want).slice(0, 8), ...pool.filter((p) => kindOf(p) !== want).slice(0, 8)] : pool.slice(0, 8);
+  const ranked = want
+    ? [...pool.filter((p) => kindOf(p) === want).slice(0, 8), ...pool.filter((p) => kindOf(p) !== want && kindOf(p) !== 'other').slice(0, 8), ...pool.filter((p) => kindOf(p) === 'other').slice(0, 8)]
+    : pool.slice(0, 8);
   let dark = null;
   for (const p of ranked) {
     const file = findDerivative(library, p.uuid);
@@ -475,12 +477,10 @@ export async function createScene({
     const exif = all.length ? loadExif(library, all.map((c) => c.uuid)) : new Map();
     for (const c of all) {
       const e = exif.get(c.uuid);
-      if (!e || !e.ap || !e.sh || !e.iso) continue;
+      if (!e || !e.ap) continue;
       const d = new Date(c.localMs), two = (v) => String(v).padStart(2, '0');
-      const sh = e.sh >= 1 ? `${Math.round(e.sh * 10) / 10} S` : `1/${Math.round(1 / e.sh)} S`;
       c.exif = [
         [`${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`, e.f35 ? `${Math.round(e.f35)} MM` : null, `F${e.ap.toFixed(1)}`].filter(Boolean).join(' · '),
-        `${sh} · ISO ${Math.round(e.iso)}`,
       ];
     }
   }
@@ -513,7 +513,7 @@ export async function createScene({
       const top = [...byCountry].sort((a, b) => b[1] - a[1])[0]?.[0];
       ch.index = i;
       ch.title = names.length === 1 ? names[0] : top && top !== journey.home.country ? top : names.slice(0, 2).join(' · ');
-      ch.sub = `${fmtRange(ch.stops[0].startMs, ch.stops[ch.stops.length - 1].endMs, lang)}  ·  ${names.length} ${names.length === 1 ? L.place : L.places}`.toUpperCase();
+      ch.sub = fmtRange(ch.stops[0].startMs, ch.stops[ch.stops.length - 1].endMs, lang).toUpperCase();
       ch.tint = (TH.tint && tintOf(ch.stops.flatMap((s) => s.cards), TH.bg)) || null;
       ch.stops[0].chapter = ch;
     });
@@ -1182,7 +1182,7 @@ export async function createScene({
     text(s.place.name || fmtCoord(s, 2), M - 4, 1236, { font: TITLE(116), maxW: W - 2 * M });
     const ctxName = s.place.city && s.place.city !== s.place.name ? s.place.city : s.place.country;
     const line = [ctxName, fmtRange(s.startMs, s.endMs, lang)].filter(Boolean).join('  ·  ').toUpperCase();
-    const side = s.hours ? 170 : 0;
+    const side = s.hours ? 96 : 0;
     text(line, M, 1288, { font: MONO(25, 500), color: ink(0.8), ls: 2, maxW: W - 2 * M - side });
     if (s.hours) {
       // 24 horas en círculo, medianoche arriba
@@ -1196,7 +1196,6 @@ export async function createScene({
         ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0); ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1); ctx.stroke();
       }
       ctx.fillStyle = ink(0.7); ctx.fillRect(cx - 0.5, cy - r0 - 26, 1, 5);
-      text('24 H', cx - 46, cy + 6, { font: MONO(17), color: soft(0.55), align: 'right', ls: 1 });
     }
     if (spot >= 0 && !done) {
       const sp = s.spots[spot];
@@ -1206,7 +1205,6 @@ export async function createScene({
       const shown = Math.round(s.n * reveal);
       let meta = `${nf.format(shown)} ${L.photos}  ·  ${s.days} ${s.days === 1 ? L.day : L.days}`;
       const extra = s.spots.length ? s.spots.map((x) => x.name).filter(Boolean) : s.moments;
-      if (extra.length) meta += `  ·  ${extra.join(' / ').toUpperCase()}`;
       text(ellipsize(meta, MONO(22), 1.5, W - 2 * M - side), M, 1326, { font: MONO(22), color: soft(0.5), ls: 1.5 });
     }
 
@@ -1219,7 +1217,7 @@ export async function createScene({
     if (wide && !large) { ctx.restore(); return; }
     // cartas: máximo 3 a la vista; con más localidades, las nuevas reemplazan a las viejas
     const ficha = !large && cards.some((c) => c?.exif);
-    const cw = large ? 296 : 204, ch = large ? 300 : ficha ? 176 : bh, gap = large ? 36 : 24;
+    const cw = large ? 296 : 204, ch = large ? 300 : ficha ? 198 : bh, gap = large ? 36 : 24;
     const x1 = large ? M : M + 230 + 36;
     let lastShown = -1;
     cards.forEach((_, i) => { if (done || ts >= seg.cardAt[i]) lastShown = i; });
@@ -1231,7 +1229,7 @@ export async function createScene({
       card(img, x1 + cw / 2 + slot * (cw + gap), by + ch / 2 + [4, -6, 2][slot], cw, ch, rot, a, { from: originOf(img, proj, done) });
       if (ficha && img?.exif) {
         const fa = clamp((a - 0.75) / 0.25), fx = x1 + slot * (cw + gap) + 2;
-        img.exif.forEach((ln, j) => text(ln, fx, by + ch + 32 + j * 24, { font: MONO(17), color: soft(0.6), alpha: fa, maxW: cw + gap - 6 }));
+        img.exif.forEach((ln, j) => text(ln, fx, by + ch + 34 + j * 24, { font: MONO(17), color: soft(0.6), alpha: fa, maxW: cw + gap - 6 }));
       }
     });
     ctx.restore();
@@ -1342,22 +1340,6 @@ export async function createScene({
       text(fmt(val * easeOut(clamp((ts - 1.8 - i * 0.16) / 1.3))), x - 2, y, { font: TITLE(84), alpha: ca, maxW: 300 });
       text(label, x, y + 36, { font: MONO(19, 500), color: soft(0.55), ls: 2, alpha: ca });
     });
-    const fa = clamp((ts - 3.3) / 0.6);
-    if (stats.farthestKm > 1) {
-      text(`${L.far}  ·  ${(stats.farthestPlace || '').toUpperCase()}  ·  ${nf.format(Math.round(stats.farthestKm))} KM`, M, 1500, { font: MONO(22), color: soft(0.6), ls: 1.5, alpha: fa, maxW: W - 2 * M });
-    }
-    if (stats.busiestDay != null) {
-      text(`${L.busiest}  ·  ${fmtDay(stats.busiestDay, lang, false).toUpperCase()}  ·  ${nf.format(stats.busiestCount)} ${L.photos}`, M, 1536, { font: MONO(22), color: soft(0.6), ls: 1.5, alpha: fa, maxW: W - 2 * M });
-    }
-    // la ruta, lugar por lugar
-    const names = [];
-    for (const s of stops) { const n = (s.place.name || '').toUpperCase(); if (n && names[names.length - 1] !== n) names.push(n); }
-    const lines = [''];
-    for (const [i, n] of names.entries()) {
-      const piece = (i ? ' → ' : '') + n;
-      if (measure(lines[lines.length - 1] + piece + ' →', MONO(16), 1.5) > W - 2 * M) { lines[lines.length - 1] += ' →'; lines.push(n); } else lines[lines.length - 1] += piece;
-    }
-    lines.slice(0, 3).forEach((ln, i) => text(ln + (i === 2 && lines.length > 3 ? ' …' : ''), M, 1590 + i * 26, { font: MONO(16), color: acc(0.8), ls: 1.5, alpha: clamp((ts - 3.8) / 0.6) }));
     ctx.restore();
   }
 
@@ -1432,7 +1414,7 @@ export async function createScene({
     }
     // en la portada caería encima de las fotos, donde no se lee
     finish(t);
-    if (seg.type !== 'cover') text(L.sig, W / 2, 1846, { font: MONO(17), color: soft(0.28), align: 'center', ls: 3 });
+    if (seg.type === 'outro') text(L.sig, W / 2, 1846, { font: MONO(17), color: soft(0.28), align: 'center', ls: 3 });
   }
 
   return { canvas, draw, duration, segments, W: canvas.width, H: canvas.height };
