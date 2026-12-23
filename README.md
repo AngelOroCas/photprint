@@ -154,7 +154,7 @@ Con `--me` (o `"me"` en la configuración), una foto con personas en primer plan
 
 | Opción | Por defecto | |
 | --- | --- | --- |
-| `--pace <ritmo>` | `normal` | `rapido` (viaje ágil: el recorrido va a 0.65× y las fotos pasan como un guiño), `normal` o `lento` (1.35×, para detenerse en cada parada) |
+| `--pace <ritmo>` | `normal` | `viaje` (fluye: las paradas de paso duran poco, las de muchas fotos se quedan más, y la cámara sigue avanzando hacia el siguiente destino), `rapido` (todo a 0.65×), `normal` o `lento` (1.35×) |
 | `--duration <seg>` | automático | duración total objetivo, con la portada y los datos incluidos (unos 17 s en un año con viajes) |
 | `--fps <n>` | 30 | |
 | `--scale <f>` | 1 | `0.5` = borrador rápido a media resolución |
@@ -200,7 +200,7 @@ Un tema propio hereda de `base` y sobreescribe lo que quieras; las claves dispon
 
 ### Paisajes y retratos
 
-Si le dices quién eres (`--me` o `"me"`), las fotos se reparten mitad paisajes (sin caras) y mitad retratos tuyos, alternando. Sin `--me` se eligen solo por puntaje. Las fotos casi negras se descartan si hay otra opción.
+Si le dices quién eres (`--me` o `"me"`), las fotos se reparten mitad paisajes (sin caras) y mitad retratos tuyos, alternando. En el mosaico de la portada eso forma un damero de paisajes y retratos. Sin `--me` se eligen solo por puntaje. Las fotos casi negras se descartan si hay otra opción.
 
 ### Reglas por parada
 

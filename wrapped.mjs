@@ -42,7 +42,7 @@ Estilo
   --template <nombre>       clasico (huella + fotos) · postal (fotos grandes) · datos (sin fotos)
 
 Video
-  --pace <ritmo>            rapido · normal (por defecto) · lento: qué tan deprisa va el recorrido
+  --pace <ritmo>            viaje · rapido · normal (por defecto) · lento. "viaje" fluye: paradas breves donde hubo poco, cámara siempre en movimiento
   --duration <seg>          duración total objetivo (auto)
   --fps <n>                 cuadros por segundo (30)
   --scale <f>               escala de render, 0.5 = borrador rápido (1)
@@ -202,7 +202,7 @@ async function main() {
   if (detail > 1) slug += `_d${detail}`;
   if ((args.theme || config.theme || 'noche') !== 'noche') slug += `_${args.theme || config.theme}`;
   if ((args.template || config.template || 'clasico') !== 'clasico') slug += `_${args.template || config.template}`;
-  const PACES = { rapido: 0.65, normal: 1, lento: 1.35 };
+  const PACES = { viaje: 1, rapido: 0.65, normal: 1, lento: 1.35 };
   const paceName = args.pace || config.pace || 'normal';
   if (!(paceName in PACES)) throw new Error(`Ritmo "${paceName}" no existe. Disponibles: ${Object.keys(PACES).join(', ')}`);
   if (paceName !== 'normal') slug += `_${paceName}`;
@@ -235,7 +235,7 @@ async function main() {
     showPhotos: !args['no-photos'],
     wrapped: !(args['no-wrapped'] || config.wrapped === false),
     maxDuration: [80, 105, 150][detail - 1],
-    pace: PACES[paceName],
+    pace: PACES[paceName], flow: paceName === 'viaje',
     credit: args.credit ?? config.credit ?? DEFAULT_CREDIT,
     duration: num(args.duration) ?? config.duration,
     scale,
