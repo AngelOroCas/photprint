@@ -218,6 +218,16 @@ Si la biblioteca no guarda un dato (por ejemplo, fotos sin ajustes de cámara), 
 
 Si le dices quién eres (`--me` o `"me"`), las fotos se reparten mitad paisajes (sin caras) y mitad retratos tuyos de cuerpo entero o casi, alternando. Las selfies y los primeros planos solo entran si en esa parada no hay otra cosa. En el mosaico de la portada eso forma un damero de paisajes y retratos. Sin `--me` se eligen solo por puntaje. Las fotos casi negras se descartan si hay otra opción.
 
+### Cambiar una foto de la portada
+
+Cada render escribe `out/wrapped_<periodo>_cover.json` con las fotos del mosaico de portada (fila, columna e identificador). Para cambiar una casilla, copia su identificador a `coverExclude` en tu configuración:
+
+```jsonc
+"coverExclude": ["<uuid de la foto>"]
+```
+
+Solo cambia esa casilla: entra otra foto del mismo tipo (paisaje o retrato), del mismo lugar si la hay y de otro momento, para que no sea su gemela.
+
 ### Reglas por parada
 
 Para afinar las fotos de una parada concreta sin afectar al resto, añade `stopRules` a tu configuración (requiere `"me"`):

@@ -393,10 +393,14 @@ async function pickCards(stops, library) {
 
 // Fotos del arranque: el mosaico de portada y las de cada dato.
 // Pueden repetirse con las de las paradas: la portada adelanta lo que viene.
-async function pickHeroes({ stops, places, stats }, scenes, library) {
+async function pickHeroes({ stops, places, stats }, scenes, library, exclude = new Set()) {
   const HERO = 900, APART = 10 * 60e3;
   // el mosaico alterna paisaje y retrato: con tres columnas queda en damero
   const mix = mixer(stops.some((s) => s.photos.some((p) => p.me)));
+  // una foto vetada se lleva consigo las de esa misma escena (tres horas alrededor): se busca otra cosa, no su gemela
+  const SCENE = 3 * 3600e3;
+  const vetoed = stops.flatMap((s) => s.photos).filter((p) => exclude.has(p.uuid)).map((p) => p.localMs);
+  const allowed = (p) => vetoed.every((t) => Math.abs(t - p.localMs) > SCENE);
   const cover = [];
   const used = new Map();
   for (let round = 0; round < 4 && cover.length < 12; round++) {
@@ -404,9 +408,18 @@ async function pickHeroes({ stops, places, stats }, scenes, library) {
     for (const s of stops) {
       if (cover.length >= 12) break;
       const c = await bestCard(s.photos, library, used, APART, HERO, mix);
-      if (c) { cover.push(c); got++; }
+      if (c) { c.stop = s; cover.push(c); got++; }
     }
     if (!got) break;
+  }
+  // fotos vetadas: solo se cambia esa casilla, por otra del mismo tipo (paisaje o retrato) y, si se puede, del mismo lugar
+  const kinds = new Map(stops.flatMap((s) => s.photos).map((p) => [p.uuid, kindOf(p)]));
+  for (let i = 0; i < cover.length; i++) {
+    if (!exclude.has(cover[i].uuid)) continue;
+    const same = { want: () => kinds.get(cover[i].uuid), took() {} };
+    const c = (await bestCard(cover[i].stop.photos.filter(allowed), library, used, SCENE, HERO, same))
+      || (await bestCard(stops.flatMap((s) => s.photos).filter(allowed), library, used, SCENE, HERO, same));
+    if (c) cover[i] = c;
   }
   const seen = new Map();
   const take = async (photos, n) => {
@@ -453,7 +466,7 @@ function minAlphaFor(fg, bg, ratio) {
 
 export async function createScene({
   journey, period, lang = 'es', library, theme, template,
-  showPhotos = true, wrapped = true, duration: targetDuration, maxDuration = 80, scale = 1, credit = '', pace = 1, flow = false,
+  showPhotos = true, wrapped = true, duration: targetDuration, maxDuration = 80, scale = 1, credit = '', pace = 1, flow = false, coverExclude = [],
 }) {
   registerFonts();
   const L = T[lang] || T.es;
@@ -528,7 +541,7 @@ export async function createScene({
     }
     for (const sc of statScenes) sc.cards = [];
   }
-  const coverTiles = wrapped && cardsMode !== 'none' ? await pickHeroes(journey, statScenes, library) : [];
+  const coverTiles = wrapped && cardsMode !== 'none' ? await pickHeroes(journey, statScenes, library, new Set(coverExclude)) : [];
 
   // ficha técnica de cada foto: hora local y ajustes de cámara, si la biblioteca los guarda
   {
@@ -1640,5 +1653,6 @@ export async function createScene({
     if (seg.type === 'outro') text(L.sig, W / 2, 1846, { font: MONO(17), color: soft(0.28), align: 'center', ls: 3 });
   }
 
-  return { canvas, draw, duration, segments, W: canvas.width, H: canvas.height };
+  // cover: identificadores de las fotos del mosaico, en orden de lectura (para poder vetar alguna)
+  return { canvas, draw, duration, segments, W: canvas.width, H: canvas.height, cover: coverTiles.map((c) => c.uuid) };
 }

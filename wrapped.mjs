@@ -237,10 +237,13 @@ async function main() {
     wrapped: !(args['no-wrapped'] || config.wrapped === false),
     maxDuration: [80, 105, 150][detail - 1],
     pace: PACES[paceName], flow: paceName === 'viaje',
+    coverExclude: config.coverExclude || [],
     credit: args.credit ?? config.credit ?? DEFAULT_CREDIT,
     duration: num(args.duration) ?? config.duration,
     scale,
   });
+  // el mosaico de portada, foto por foto: sirve para vetar alguna con "coverExclude" en la configuración
+  fs.writeFileSync(`${base}_cover.json`, JSON.stringify(scene.cover.map((uuid, i) => ({ fila: Math.floor(i / 3), columna: i % 3, uuid })), null, 2));
   const { canvas, duration, W, H } = scene;
 
   if (args.frame != null) {
