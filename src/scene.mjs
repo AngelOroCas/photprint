@@ -7,7 +7,7 @@ import { feature, mesh } from 'topojson-client';
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
 import { findDerivative } from './extract.mjs';
 import {
-  R_EARTH, rad, deg, haversine, centroid, clamp, lerp, easeInOut, easeOut, easeOutBack, mulberry32, fmtCoord,
+  R_EARTH, rad, deg, haversine, centroid, clamp, lerp, easeInOut, easeOut, mulberry32, fmtCoord,
 } from './geo.mjs';
 import { fmtRange, fmtDay, monthInitial } from './period.mjs';
 
@@ -205,11 +205,34 @@ function landDots(land, n = 30000) {
   return dots;
 }
 
+// retrato: sales tú; paisaje: no hay caras. Lo demás (gente sin ti) no cuenta para la mezcla.
+const kindOf = (p) => (p.me ? 'port' : !p.faces && !p.people ? 'land' : 'other');
+// Reparte las fotos elegidas mitad paisajes, mitad retratos. Solo aplica si se sabe quién eres (--me).
+function mixer(on) {
+  const n = { land: 0, port: 0 };
+  return {
+    want: () => (on ? (n.land <= n.port ? 'land' : 'port') : null),
+    took: (k) => { if (k in n) n[k]++; },
+  };
+}
+// una foto casi negra no se lee en una pantalla de teléfono
+function tooDark(cv) {
+  const t = createCanvas(16, 16), x = t.getContext('2d');
+  x.drawImage(cv, 0, 0, 16, 16);
+  const d = x.getImageData(0, 0, 16, 16).data;
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+  return sum / 256 < 26;
+}
+
 // La mejor foto (según los puntajes de Fotos) de un grupo.
-async function bestCard(photos, library, used, apartMs = 0, minSide = 640) {
+async function bestCard(photos, library, used, apartMs = 0, minSide = 640, mix = null) {
   // apartMs: separación mínima respecto a fotos ya elegidas, para no repetir la misma escena
   const far = (p) => !apartMs || [...used.values()].every((t) => Math.abs(t - p.localMs) > apartMs);
-  const ranked = photos.filter((p) => !p.video && !p.shot && !p.skipCard && !used.has(p.uuid) && far(p)).sort((a, b) => b.score + (b.cardBoost || 0) - (a.score + (a.cardBoost || 0))).slice(0, 8);
+  const pool = photos.filter((p) => !p.video && !p.shot && !p.skipCard && !used.has(p.uuid) && far(p)).sort((a, b) => b.score + (b.cardBoost || 0) - (a.score + (a.cardBoost || 0)));
+  const want = mix?.want();
+  const ranked = want ? [...pool.filter((p) => kindOf(p) === want).slice(0, 8), ...pool.filter((p) => kindOf(p) !== want).slice(0, 8)] : pool.slice(0, 8);
+  let dark = null;
   for (const p of ranked) {
     const file = findDerivative(library, p.uuid);
     if (!file) continue;
@@ -221,20 +244,25 @@ async function bestCard(photos, library, used, apartMs = 0, minSide = 640) {
       const cx = cv.getContext('2d');
       cx.imageSmoothingQuality = 'high';
       cx.drawImage(img, 0, 0, cv.width, cv.height);
+      if (tooDark(cv)) { dark ||= { p, cv }; continue; }
       used.set(p.uuid, p.localMs);
+      mix?.took(kindOf(p));
       return cv;
     } catch {}
   }
+  // si todo lo que hay es oscuro, mejor eso que nada
+  if (dark) { used.set(dark.p.uuid, dark.p.localMs); mix?.took(kindOf(dark.p)); return dark.cv; }
   return null;
 }
 
 async function pickCards(stops, library) {
+  const mix = mixer(stops.some((s) => s.photos.some((p) => p.me)));
   for (const s of stops) {
     const used = new Map();
     s.cards = [];
     if (s.spots.length) {
       // con zoom por localidades: una foto por localidad
-      for (const sp of s.spots) s.cards.push(await bestCard(sp.photos, library, used));
+      for (const sp of s.spots) s.cards.push(await bestCard(sp.photos, library, used, 0, 640, mix));
     } else if (s.cardsByPreference) {
       // parada con regla de preferencia: las mejores según la regla, de momentos distintos
       for (let j = 0; j < 3; j++) {
@@ -246,7 +274,7 @@ async function pickCards(stops, library) {
       const k = Math.min(3, s.photos.length);
       for (let j = 0; j < k; j++) {
         const slice = s.photos.slice(Math.floor((j * s.photos.length) / k), Math.floor(((j + 1) * s.photos.length) / k));
-        const c = await bestCard(slice, library, used);
+        const c = await bestCard(slice, library, used, 0, 640, mix);
         if (c) s.cards.push(c);
       }
     }
@@ -256,14 +284,15 @@ async function pickCards(stops, library) {
 // Fotos del arranque: el mosaico de portada y las de cada dato.
 // Pueden repetirse con las de las paradas: la portada adelanta lo que viene.
 async function pickHeroes({ stops, places, stats }, scenes, library) {
-  const HERO = 900, APART = 10 * 60e3;
+  const HERO = 1080, APART = 10 * 60e3;
+  const mix = mixer(stops.some((s) => s.photos.some((p) => p.me)));
   const cover = [];
   const used = new Map();
-  for (let round = 0; round < 4 && cover.length < 12; round++) {
+  for (let round = 0; round < 4 && cover.length < 6; round++) {
     let got = 0;
     for (const s of stops) {
-      if (cover.length >= 12) break;
-      const c = await bestCard(s.photos, library, used, APART, HERO);
+      if (cover.length >= 6) break;
+      const c = await bestCard(s.photos, library, used, APART, HERO, mix);
       if (c) { cover.push(c); got++; }
     }
     if (!got) break;
@@ -272,7 +301,7 @@ async function pickHeroes({ stops, places, stats }, scenes, library) {
   const take = async (photos, n) => {
     const out = [];
     for (let i = 0; i < n; i++) {
-      const c = await bestCard(photos, library, seen, APART, HERO);
+      const c = await bestCard(photos, library, seen, APART, HERO, mix);
       if (c) out.push(c);
     }
     return out;
@@ -313,7 +342,7 @@ function minAlphaFor(fg, bg, ratio) {
 
 export async function createScene({
   journey, period, lang = 'es', library, theme, template,
-  showPhotos = true, wrapped = true, duration: targetDuration, maxDuration = 80, scale = 1, credit = '',
+  showPhotos = true, wrapped = true, duration: targetDuration, maxDuration = 80, scale = 1, credit = '', pace = 1,
 }) {
   registerFonts();
   const L = T[lang] || T.es;
@@ -419,7 +448,8 @@ export async function createScene({
 
   // línea de tiempo: portada → datos → intro → (salto, estancia)* → cierre
   // una estancia con localidades = vista general (ov) + un tramo (sd) por localidad
-  const COVER = 3.2, STAT = 2.7;
+  // pace: < 1 viaje rápido, > 1 pausado. Escala el recorrido; el arranque se ajusta un poco
+  const COVER = 3.4, STAT = pace < 1 ? 2.2 : pace > 1 ? 3.1 : 2.7;
   const INTRO = wrapped ? 2.6 : 3.4, OUTRO = 7.5;
   // el arranque se suma a la duración: el recorrido conserva su ritmo
   const OPENING = wrapped ? COVER + statScenes.length * STAT : 0;
@@ -436,7 +466,7 @@ export async function createScene({
   const natural = raw.reduce((a, s) => a + s.dur, 0);
   const k = targetDuration
     ? clamp((targetDuration - OPENING - INTRO - OUTRO) / natural, 0.4, 3)
-    : Math.min(1, (maxDuration - INTRO - OUTRO) / natural);
+    : Math.min(1, (maxDuration - INTRO - OUTRO) / natural) * pace;
   const segments = [];
   if (wrapped) {
     segments.push({ type: 'cover', t0: 0, t1: COVER });
@@ -449,7 +479,7 @@ export async function createScene({
     if (s.type === 'dwell') {
       seg.ov = s.ov * k; seg.sd = s.sd * k;
       const n = s.stop.spots.length;
-      seg.cardAt = s.stop.cards.map((_, i) => (n ? seg.ov + i * seg.sd + seg.sd * 0.42 : 0.3 + i * 0.28));
+      seg.cardAt = s.stop.cards.map((_, i) => (n ? seg.ov + i * seg.sd + seg.sd * 0.42 : (pace < 1 ? 0.18 + i * 0.2 : 0.3 + i * 0.28)));
       s.stop.seg = seg;
     }
     segments.push(seg);
@@ -506,7 +536,6 @@ export async function createScene({
   const rng = mulberry32(1337);
   const stars = Array.from({ length: 260 }, () => ({ x: rng() * W, y: rng() * H, r: 0.4 + rng() * 1.3, a: 0.15 + rng() * 0.55, p: rng() * 6.28 }));
 
-  const coverOrder = Array.from({ length: 12 }, (_, i) => i).sort(() => rng() - 0.5);
 
   const canvas = createCanvas(Math.round((W * scale) / 2) * 2, Math.round((H * scale) / 2) * 2);
   const ctx = canvas.getContext('2d');
@@ -898,47 +927,48 @@ export async function createScene({
     ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) * 0.4, sw, sh, x, y, w, h);
   }
 
-  // caption: pie tipo polaroid dentro del marco, { title, sub }
-  function card(img, cx, cy, w, h, rot, s, { zoom = 1, caption } = {}) {
-    if (s <= 0 || !img) return;
-    const b = w > 320 ? 10 : 6, foot = caption ? 74 : 0;
+  // Una foto sin marco ni giro: se abre como una cortina desde su centro y se asienta acercándose.
+  // caption: { title, sub } sobre un degradado al pie
+  function photo(img, x, y, w, h, a, { zoom = 1, r = 16, caption } = {}) {
+    if (a <= 0 || !img) return;
+    const e = easeOut(clamp(a));
+    const hh = h * (0.7 + 0.3 * e), dy = (1 - e) * 16;
     ctx.save();
-    ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(s, s);
-    ctx.fillStyle = TH.dark ? 'rgba(0,0,0,0.45)' : 'rgba(40,30,10,0.22)'; ctx.fillRect(-w / 2 + 6, -h / 2 + 10, w, h);
-    ctx.fillStyle = TH.cardFrame; ctx.fillRect(-w / 2, -h / 2, w, h);
-    cropTo(img, -w / 2 + b, -h / 2 + b, w - 2 * b, h - 2 * b - foot, zoom);
+    ctx.globalAlpha *= clamp(a / 0.55);
+    ctx.beginPath(); ctx.roundRect(x, y + dy + (h - hh) / 2, w, hh, r); ctx.clip();
+    cropTo(img, x, y + dy, w, h, zoom * (1.12 - 0.12 * e));
     if (caption) {
-      // el marco es claro en casi todos los temas: el pie va en el tono oscuro del tema
-      const dark = TH.dark ? BG(1) : ink(1);
+      const g = ctx.createLinearGradient(0, y + h - 190, 0, y + h);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.82)');
+      ctx.fillStyle = g; ctx.fillRect(x, y + h - 190, w, 190);
       const f = MONO(21, 700);
-      text(ellipsize(caption.title, f, 1, w - 2 * b - 16), -w / 2 + b + 8, h / 2 - foot + 26, { font: f, color: dark, ls: 1 });
-      text(caption.sub, -w / 2 + b + 8, h / 2 - foot + 56, { font: MONO(17, 500), color: dark, ls: 1, alpha: 0.75 });
+      text(ellipsize(caption.title, f, 1, w - 36), x + 18, y + h - 52, { font: f, color: '#fff', ls: 1 });
+      text(caption.sub, x + 18, y + h - 22, { font: MONO(17, 500), color: 'rgba(255,255,255,0.86)', ls: 1 });
     }
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha *= clamp(a / 0.55) * 0.9;
+    ctx.beginPath(); ctx.roundRect(x + 0.5, y + dy + (h - hh) / 2 + 0.5, w - 1, hh - 1, r);
+    ctx.strokeStyle = ink(0.16); ctx.lineWidth = 1.5; ctx.stroke();
     ctx.restore();
   }
 
+  // La portada: una foto a pantalla completa tras otra, fundidas, cada una acercándose despacio.
   function coverPanel(ts, dur) {
-    const n = coverTiles.length;
+    const n = Math.min(coverTiles.length, 4);
     const out = clamp((dur - ts) / 0.45);
     if (n) {
-      const [cols, rows] = n >= 12 ? [3, 4] : n >= 6 ? [2, 3] : n >= 2 ? [1, 2] : [1, 1];
-      const tw = W / cols, th = H / rows;
+      const each = dur / n, fade = 0.38;
       ctx.save();
-      ctx.globalAlpha = out;
       ctx.fillStyle = BG(1); ctx.fillRect(0, 0, W, H);
-      for (let i = 0; i < cols * rows; i++) {
-        const a = clamp((ts - coverOrder[i] * 0.07) / 0.4);
-        if (a <= 0) continue;
-        const x = (i % cols) * tw, y = Math.floor(i / cols) * th;
-        ctx.save();
-        ctx.globalAlpha = out * a;
-        ctx.beginPath(); ctx.rect(x, y, tw, th); ctx.clip();
-        // cada foto entra asentándose y sigue acercándose despacio mientras dura la portada
-        cropTo(coverTiles[i], x, y, tw, th, 1.12 - 0.08 * easeOut(a) + 0.05 * (ts / dur));
-        ctx.restore();
+      for (let i = 0; i < n; i++) {
+        const lt = ts - i * each;
+        if (lt < 0 || lt > each + fade) continue;
+        ctx.globalAlpha = out * (i ? clamp(lt / fade) : 1);
+        cropTo(coverTiles[i], 0, 0, W, H, 1.04 + 0.09 * (lt / (each + fade)));
       }
-      // velo: el título se tiene que leer encima de cualquier foto
-      // solo en la franja del título, para no apagar la mitad del mosaico
+      ctx.globalAlpha = out;
+      // velo: el título se tiene que leer encima de cualquier foto, solo en su franja
       const g = ctx.createLinearGradient(0, 860, 0, 1760);
       // un fondo claro necesita un velo más denso: una foto oscura debajo le quita contraste al subtítulo
       const veil = TH.dark ? 0.84 : 0.92;
@@ -954,25 +984,19 @@ export async function createScene({
     ctx.restore();
   }
 
-  // dónde van las fotos de una escena de datos según cuántas haya: [x, y, ancho, alto, giro]
-  const STAT_CARDS = {
-    1: [[540, 668, 600, 760, -0.02]],
-    2: [[322, 640, 420, 540, -0.035], [758, 712, 420, 540, 0.03]],
-    3: [[262, 716, 380, 490, -0.05], [818, 716, 380, 490, 0.05], [540, 610, 400, 520, 0.012]],
-  };
-  const STAT_CAPTIONED = [[206, 640, 312, 470, -0.03], [540, 690, 312, 470, 0.02], [874, 640, 312, 470, -0.015]];
+  // Fotos de una escena de datos: una sola, díptico o tríptico, alineadas en una misma franja
+  const STRIP = { y: 250, h: 800, gap: 14 };
 
   function statPanel(seg, ts, dur) {
     const sc = seg.scene;
     const a = Math.min(clamp(ts / 0.3), clamp((dur - ts) / 0.25));
     if (a <= 0) return;
-    const slots = sc.key === 'places' ? STAT_CAPTIONED : STAT_CARDS[sc.cards.length] || [];
+    const n = sc.cards.length;
+    const sw = (W - 2 * M - (n - 1) * STRIP.gap) / Math.max(1, n);
     sc.cards.forEach((c, i) => {
-      const [x, y, w, h, rot] = slots[i];
-      const pop = easeOutBack(clamp((ts - 0.1 - i * 0.13) / 0.45));
       ctx.save(); ctx.globalAlpha = clamp((dur - ts) / 0.25);
-      card(c.img, x, y, w, h, rot, pop, {
-        zoom: 1 + 0.07 * (ts / dur),
+      photo(c.img, M + i * (sw + STRIP.gap), STRIP.y, sw, STRIP.h, clamp((ts - 0.05 - i * 0.14) / 0.7), {
+        zoom: 1 + 0.06 * (ts / dur),
         caption: c.title != null ? { title: c.title.toUpperCase(), sub: `${nf.format(c.sub)} ${L.photos}` } : null,
       });
       ctx.restore();
@@ -1033,10 +1057,8 @@ export async function createScene({
     cards.forEach((_, i) => { if (done || ts >= seg.cardAt[i]) lastShown = i; });
     cards.forEach((img, i) => {
       if (i > lastShown || i <= lastShown - 3) return;
-      const a = done ? 1 : clamp((ts - seg.cardAt[i]) / 0.4);
-      const slot = i % 3;
-      const rot = [-0.035, 0.02, -0.015][slot];
-      card(img, x1 + cw / 2 + slot * (cw + gap), by + ch / 2 + [4, -6, 2][slot], cw, ch, rot, easeOutBack(a));
+      const a = done ? 1 : clamp((ts - seg.cardAt[i]) / 0.5);
+      photo(img, x1 + (i % 3) * (cw + gap), by, cw, ch, a, { r: 10 });
     });
     ctx.restore();
   }

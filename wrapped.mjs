@@ -42,6 +42,7 @@ Estilo
   --template <nombre>       clasico (huella + fotos) · postal (fotos grandes) · datos (sin fotos)
 
 Video
+  --pace <ritmo>            rapido · normal (por defecto) · lento: qué tan deprisa va el recorrido
   --duration <seg>          duración total objetivo (auto)
   --fps <n>                 cuadros por segundo (30)
   --scale <f>               escala de render, 0.5 = borrador rápido (1)
@@ -65,7 +66,7 @@ const { values: args } = parseArgs({
   options: {
     year: { type: 'string' }, month: { type: 'string' }, week: { type: 'string' },
     from: { type: 'string' }, to: { type: 'string' },
-    city: { type: 'string' }, detail: { type: 'string' }, theme: { type: 'string' }, credit: { type: 'string' }, template: { type: 'string' },
+    city: { type: 'string' }, detail: { type: 'string' }, theme: { type: 'string' }, credit: { type: 'string' }, pace: { type: 'string' }, template: { type: 'string' },
     radius: { type: 'string' }, 'min-photos': { type: 'string' }, 'max-stops': { type: 'string' },
     duration: { type: 'string' }, fps: { type: 'string' }, scale: { type: 'string' },
     'no-photos': { type: 'boolean' }, 'no-wrapped': { type: 'boolean' }, demo: { type: 'boolean' }, me: { type: 'string' }, title: { type: 'string' }, lang: { type: 'string' },
@@ -201,6 +202,10 @@ async function main() {
   if (detail > 1) slug += `_d${detail}`;
   if ((args.theme || config.theme || 'noche') !== 'noche') slug += `_${args.theme || config.theme}`;
   if ((args.template || config.template || 'clasico') !== 'clasico') slug += `_${args.template || config.template}`;
+  const PACES = { rapido: 0.65, normal: 1, lento: 1.35 };
+  const paceName = args.pace || config.pace || 'normal';
+  if (!(paceName in PACES)) throw new Error(`Ritmo "${paceName}" no existe. Disponibles: ${Object.keys(PACES).join(', ')}`);
+  if (paceName !== 'normal') slug += `_${paceName}`;
   const base = path.join(outDir, `wrapped_${slug}`);
   fs.writeFileSync(
     `${base}.json`,
@@ -230,6 +235,7 @@ async function main() {
     showPhotos: !args['no-photos'],
     wrapped: !(args['no-wrapped'] || config.wrapped === false),
     maxDuration: [80, 105, 150][detail - 1],
+    pace: PACES[paceName],
     credit: args.credit ?? config.credit ?? DEFAULT_CREDIT,
     duration: num(args.duration) ?? config.duration,
     scale,
