@@ -80,13 +80,17 @@ function culler(geom) {
   const caps = multi.map((part) => capOf(type === 'MultiPolygon' ? part[0] : part));
   let key = '', last = geom;
   return (lon, lat, viewRad) => {
-    // margen amplio y clave redondeada: mientras la cámara se mueve poco se reutiliza el mismo recorte
-    const q = Math.max(0.25, deg(viewRad) / 2);
-    const k = `${Math.round(lon / q)},${Math.round(lat / q)},${Math.ceil(deg(viewRad))}`;
+    // margen amplio y clave redondeada: mientras la cámara se mueve poco se reutiliza el mismo recorte.
+    // El recorte se calcula desde el centro de la celda, no desde la cámara exacta: así depende solo de
+    // la clave y un cuadro sale igual sin importar qué cuadros se dibujaron antes (render en paralelo).
+    const view = Math.ceil(deg(viewRad));
+    const q = Math.max(0.25, view / 2);
+    const qLon = Math.round(lon / q), qLat = Math.round(lat / q);
+    const k = `${qLon},${qLat},${view}`;
     if (k === key) return last;
-    const l = rad(lon), p = rad(lat), cp = Math.cos(p);
+    const l = rad(qLon * q), p = rad(clamp(qLat * q, -90, 90)), cp = Math.cos(p);
     const v = [cp * Math.cos(l), cp * Math.sin(l), Math.sin(p)];
-    const reach = viewRad + rad(q) + 0.01;
+    const reach = rad(view) + rad(q) + 0.01;
     const coordinates = multi.filter((_, i) => {
       const { c, r } = caps[i];
       return Math.acos(clamp(v[0] * c[0] + v[1] * c[1] + v[2] * c[2], -1, 1)) <= reach + r;
@@ -1712,6 +1716,9 @@ export async function createScene({
     }
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     ctx.globalAlpha = 1;
+    // estado del lienzo fijado en cada cuadro: nada de lo que dejó el cuadro anterior puede cambiar este.
+    // Sin esto, los extremos redondeados del primer arco se quedaban puestos para el resto del video.
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash([]); ctx.letterSpacing = '0px';
     ctx.fillStyle = BG(1); ctx.fillRect(0, 0, W, H);
 
     drawGlobe(cam, proj, t);
