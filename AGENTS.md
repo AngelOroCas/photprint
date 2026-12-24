@@ -68,7 +68,7 @@ Todas las opciones: `node wrapped.mjs --help`. Los renders largos pueden pasar d
 - No uses la raya larga en textos de pantalla ni en la documentación: coma, dos puntos o paréntesis.
 - `node scripts/bench.mjs hash` imprime un hash por escena con la biblioteca de `--demo`. Si tocas el rendimiento y no el diseño, los hashes de antes y después tienen que coincidir.
 - `data/relief.png` es la elevación mundial (ETOPO, dominio público) de la que salen las curvas de nivel. Es el único binario de datos versionado; se regenera con `scripts/build-relief.mjs`. No añadas otros medios al repositorio.
-- Las capturas de `docs/` se generan con `--demo`. No pongas ahí cuadros hechos con la biblioteca real de nadie.
+- Las capturas de `docs/` se generan con `node scripts/capturas.mjs`, que usa la biblioteca de `--demo`. Si un cambio se ve en el video, córrelo y sube las imágenes en el mismo PR, junto con el README. No pongas ahí cuadros hechos con la biblioteca real de nadie.
 - Para elegir entre fotos candidatas hace falta mirarlas: hazlo solo con las de la parada en cuestión y no guardes las hojas de contacto fuera de la carpeta temporal.
 - Los identificadores de fotos (`uuid`) son datos del usuario: van en su `photprint.config.json`, nunca en archivos versionados.
 - El esquema de `Photos.sqlite` es privado de Apple: las consultas viven todas en `src/extract.mjs`.

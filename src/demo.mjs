@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createCanvas } from '@napi-rs/canvas';
 import { mulberry32 } from './geo.mjs';
 
@@ -45,12 +46,37 @@ function paintPhoto(rng, portrait) {
   return cv.toBuffer('image/jpeg', 86);
 }
 
+// Ajustes de cámara verosímiles para la hora local: de día, obturación corta e ISO bajo; de noche, lo contrario.
+// Devuelve [focal equivalente en 35 mm, apertura, obturación en segundos, ISO].
+function cameraFor(rng, hour) {
+  const [f35, ap] = [[13, 2.2], [24, 1.8], [24, 1.8], [77, 2.8]][Math.floor(rng() * 4)];
+  const day = hour >= 8 && hour < 18, dusk = !day && hour >= 6 && hour < 20;
+  const sh = day ? 1 / (800 + Math.floor(rng() * 3200)) : dusk ? 1 / (60 + Math.floor(rng() * 180)) : 1 / (15 + Math.floor(rng() * 30));
+  const iso = day ? 50 : dusk ? 200 + Math.floor(rng() * 300) : 800 + Math.floor(rng() * 1200);
+  return [f35, ap, sh, iso];
+}
+
+// Una base mínima con las dos tablas que lee loadExif, para que la demo enseñe la ficha de cada foto
+// pasando por la misma consulta que una biblioteca real.
+function writeCameraDb(library, shots) {
+  const dir = path.join(library, 'database');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'Photos.sqlite');
+  fs.rmSync(file, { force: true });
+  const db = new DatabaseSync(file);
+  db.exec('CREATE TABLE ZASSET (Z_PK INTEGER PRIMARY KEY, ZUUID TEXT); CREATE TABLE ZEXTENDEDATTRIBUTES (ZASSET INTEGER, ZFOCALLENGTHIN35MM REAL, ZAPERTURE REAL, ZSHUTTERSPEED REAL, ZISO REAL); BEGIN');
+  const a = db.prepare('INSERT INTO ZASSET VALUES (?, ?)'), e = db.prepare('INSERT INTO ZEXTENDEDATTRIBUTES VALUES (?, ?, ?, ?, ?)');
+  shots.forEach(([uuid, ...cam], i) => { a.run(i + 1, uuid); e.run(i + 1, ...cam); });
+  db.exec('COMMIT');
+  db.close();
+}
+
 export function makeDemo(period) {
   const library = path.join(os.tmpdir(), 'photprint-demo.photoslibrary');
   const rng = mulberry32(2026);
   const gauss = () => (rng() + rng() + rng() + rng() - 2) / 2;
   const span = (period.endDay - period.startDay + 1) * 864e5, t0 = period.startDay * 864e5;
-  const photos = [];
+  const photos = [], shots = [];
   let serial = 0;
   for (const [, lat, lon, a, b, n] of VISITS) {
     // tres barrios por visita, para que --detail 2 tenga localidades que recorrer
@@ -66,6 +92,8 @@ export function makeDemo(period) {
         lat: lat + dy + gauss() * 0.004, lon: lon + dx + gauss() * 0.004,
         video: rng() < 0.04, fav: false, shot: false, score, moment: null,
       };
+      // instante real aproximado por el huso de la longitud: con él se calcula la altura del sol
+      p.utcMs = localMs - Math.round(lon / 15) * 36e5;
       const portrait = rng() < 0.6;
       if (p.day < period.startDay || p.day > period.endDay) continue;
       photos.push(p);
@@ -77,8 +105,10 @@ export function makeDemo(period) {
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(file, paintPhoto(mulberry32(serial * 7919), portrait));
       }
+      shots.push([uuid, ...cameraFor(mulberry32(serial * 104729), new Date(localMs).getUTCHours())]);
     }
   }
   photos.sort((x, y) => x.localMs - y.localMs);
+  writeCameraDb(library, shots);
   return { photos, library };
 }
