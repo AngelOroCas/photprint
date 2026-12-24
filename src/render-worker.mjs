@@ -12,11 +12,19 @@ const scene = await createScene({
 });
 const { canvas } = scene;
 
-parentPort.on('message', ({ frame, poster }) => {
+parentPort.on('message', ({ frame, posterAt }) => {
+  if (posterAt != null) {
+    scene.draw(posterAt);
+    const png = new Uint8Array(canvas.toBuffer('image/png')).buffer;
+    parentPort.postMessage({ png }, [png]);
+    return;
+  }
   scene.draw(frame / fps);
   // copia a un ArrayBuffer propio para transferirlo al hilo principal sin otra copia
   const pixels = new Uint8Array(canvas.data()).buffer;
-  const png = poster ? new Uint8Array(canvas.toBuffer('image/png')).buffer : null;
-  parentPort.postMessage({ frame, pixels, png }, png ? [pixels, png] : [pixels]);
+  parentPort.postMessage({ frame, pixels }, [pixels]);
 });
-parentPort.postMessage({ ready: true, duration: scene.duration, W: scene.W, H: scene.H });
+parentPort.postMessage({
+  ready: true, duration: scene.duration, W: scene.W, H: scene.H,
+  posterTime: scene.posterTime, cover: scene.cover, cards: scene.cards,
+});

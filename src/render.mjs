@@ -58,16 +58,18 @@ export async function encodeVideo(scene, { out, fps = 30, onFrame = () => {} }) 
     scene.draw(f / fps);
     await enc.write(canvas.data());
     onFrame(f + 1, total);
-    if (f === total - 1) poster = canvas.toBuffer('image/png');
   }
+  // el póster es el cierre con los datos, no la pantalla de créditos que va después
+  if (!enc.failure) { scene.draw(scene.posterTime ?? duration); poster = canvas.toBuffer('image/png'); }
   await enc.finish();
   return { frames: total, poster, duration, W, H };
 }
 
 // Igual que encodeVideo, pero los cuadros se dibujan en `jobs` hilos y se entregan a ffmpeg en orden.
 // `spec` describe la escena con datos clonables (ver src/render-worker.mjs); el video que sale es
-// el mismo que con un solo hilo.
-export async function encodeVideoParallel(spec, { out, fps = 30, jobs = defaultJobs(), onFrame = () => {} }) {
+// el mismo que con un solo hilo. `onReady` recibe los datos de la escena (duración, portada, fotos por parada)
+// en cuanto el primer hilo la tiene armada.
+export async function encodeVideoParallel(spec, { out, fps = 30, jobs = defaultJobs(), onFrame = () => {}, onReady = () => {} }) {
   const workers = [];
   let fail;
   const failed = new Promise((_, rej) => { fail = rej; });
@@ -84,7 +86,9 @@ export async function encodeVideoParallel(spec, { out, fps = 30, jobs = defaultJ
       workers.push(w);
       ready.push(new Promise((res) => w.once('message', res)));
     }
-    const [{ duration, W, H }] = await Promise.race([Promise.all(ready), failed]);
+    const [info] = await Promise.race([Promise.all(ready), failed]);
+    const { duration, W, H } = info;
+    onReady(info);
     const total = Math.round(duration * fps);
     const enc = await openEncoder({ out, fps, W, H });
 
@@ -92,12 +96,13 @@ export async function encodeVideoParallel(spec, { out, fps = 30, jobs = defaultJ
     const pending = new Map();
     const window = jobs * 3;
     const idle = [...workers];
-    let next = 0, written = 0, poster = null, writing = false, finish;
+    let next = 0, written = 0, poster = null, writing = false, finish, gotPoster;
     const finished = new Promise((res) => { finish = res; });
+    const posterDone = new Promise((res) => { gotPoster = res; });
 
     const dispatch = () => {
       while (idle.length && next < total && next - written < window) {
-        idle.pop().postMessage({ frame: next, poster: next === total - 1 });
+        idle.pop().postMessage({ frame: next });
         next++;
       }
     };
@@ -117,8 +122,8 @@ export async function encodeVideoParallel(spec, { out, fps = 30, jobs = defaultJ
     };
     for (const w of workers) {
       w.on('message', ({ frame, pixels, png }) => {
+        if (png) { poster = Buffer.from(png); gotPoster(); return; }
         pending.set(frame, new Uint8Array(pixels));
-        if (png) poster = Buffer.from(png);
         idle.push(w);
         dispatch();
         flush();
@@ -131,6 +136,11 @@ export async function encodeVideoParallel(spec, { out, fps = 30, jobs = defaultJ
     } catch (e) {
       await stop();
       await enc.finish(e);
+    }
+    // el póster es el cierre con los datos, no la pantalla de créditos que va después
+    if (!enc.failure) {
+      workers[0].postMessage({ posterAt: info.posterTime ?? duration });
+      await Promise.race([posterDone, failed]);
     }
     await stop();
     await enc.finish();

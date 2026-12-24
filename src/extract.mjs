@@ -63,6 +63,7 @@ export function extractPhotos(library, period) {
     photos.push({
       uuid: r.uuid,
       localMs,
+      utcMs: (r.ts + APPLE_EPOCH) * 1000, // instante real: para calcular la posición del sol
       day,
       geo,
       lat: geo ? r.lat : null,
@@ -71,6 +72,8 @@ export function extractPhotos(library, period) {
       fav: !!r.fav,
       shot: !!r.shot,
       score: (r.fav ? 1 : 0) + (r.aes ?? 0) + 0.5 * (r.cur ?? 0),
+      // Fotos puntúa casi en cero los documentos, códigos y fotos fallidas: esas no van al video
+      dull: !r.fav && r.aes != null && r.aes < 0.2,
       moment: r.moment || null,
     });
   }
@@ -166,14 +169,20 @@ export function tagFaces(library, photos, meName) {
     const chunk = uuids.slice(i, i + 400);
     const rows = db
       .prepare(
-        `SELECT a.ZUUID uuid, f.ZPERSONFORFACE person, f.ZSIZE size
+        `SELECT a.ZUUID uuid, f.ZPERSONFORFACE person, f.ZSIZE size, f.ZBODYHEIGHT body, a.ZDERIVEDCAMERACAPTUREDEVICE cam
            FROM ZDETECTEDFACE f JOIN ZASSET a ON a.Z_PK = f.ZASSETFORFACE
           WHERE f.ZSIZE > 0 AND COALESCE(f.ZHIDDEN, 0) = 0 AND a.ZUUID IN (${chunk.map(() => '?').join(',')})`
       )
       .all(...chunk);
     for (const r of rows) {
       const p = byUuid.get(r.uuid);
-      if (mePks.has(r.person)) p.me = true;
+      if (mePks.has(r.person)) {
+        p.me = true;
+        // retrato de cuerpo entero o casi: cámara trasera y un cuerpo que ocupa buena parte del cuadro
+        // y mide varias veces lo que la cara (en una selfie el cuerpo sale cortado)
+        const whole = r.body > 0 ? r.body >= 0.3 && r.body / r.size >= 4.5 : r.size >= 0.03 && r.size <= 0.09;
+        if (r.cam !== 1 && whole) p.full = true;
+      }
       if (r.size >= MIN_FACE) p.people = true;
       if (r.size >= 0.03) p.faces = (p.faces || 0) + 1; // para distinguir parejas de grupos
     }
@@ -186,6 +195,29 @@ export function tagFaces(library, photos, meName) {
     if (p.people && !p.me) { p.skipCard = true; blocked++; }
   }
   return { name: mine[0].disp || mine[0].fname, withMe, blocked };
+}
+
+// Ajustes de cámara de unas fotos concretas: uuid → { f35, ap, sh, iso }. Mapa vacío si no hay base.
+export function loadExif(library, uuids) {
+  const out = new Map();
+  if (!uuids.length) return out;
+  let db;
+  try {
+    db = new DatabaseSync(path.join(library, 'database', 'Photos.sqlite'), { readOnly: true });
+    for (let i = 0; i < uuids.length; i += 400) {
+      const chunk = uuids.slice(i, i + 400);
+      const rows = db
+        .prepare(
+          `SELECT a.ZUUID uuid, e.ZFOCALLENGTHIN35MM f35, e.ZAPERTURE ap, e.ZSHUTTERSPEED sh, e.ZISO iso
+             FROM ZEXTENDEDATTRIBUTES e JOIN ZASSET a ON a.Z_PK = e.ZASSET
+            WHERE a.ZUUID IN (${chunk.map(() => '?').join(',')})`
+        )
+        .all(...chunk);
+      for (const r of rows) out.set(r.uuid, r);
+    }
+  } catch {}
+  db?.close();
+  return out;
 }
 
 // Miniatura JPEG que Fotos ya generó (evita decodificar HEIC / bajar originales de iCloud).

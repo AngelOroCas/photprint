@@ -17,3 +17,5 @@ photprint.config.json
 
 # excepcion: las capturas de ejemplo del README
 !docs/**
+# y la elevación mundial (dato público de NOAA, no es un medio personal)
+!data/relief.png

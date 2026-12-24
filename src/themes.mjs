@@ -3,6 +3,8 @@
 // o defínelo en photprint.config.json bajo "themes" / "templates".
 
 const SERIF = (px, italic) => `${italic ? 'italic ' : ''}${px}px PPSerif, Didot, Georgia, serif`;
+// grotesca geométrica: más técnica que la serif; ligera en los tamaños grandes, media en los pequeños
+const GROTESK = (px) => `${px >= 140 ? 300 : 500} ${Math.round(px * 0.74)}px PPGrotesk, 'Helvetica Neue', Helvetica, sans-serif`;
 const MONO_TITLE = (px) => `700 ${Math.round(px * 0.62)}px PPMono, Menlo, monospace`;
 
 export const THEMES = {
@@ -41,6 +43,16 @@ export const THEMES = {
     coast: 'rgba(255,176,158,0.5)', border: 'rgba(255,176,158,0.17)', grat: 'rgba(255,160,170,0.07)',
     dots: '#ff9db0', atmo: [255, 110, 150], limb: [10, 3, 12, 0.6], stars: true,
     cardFrame: '#ffede2', title: SERIF,
+  },
+  // casi negro, con grano y viñeta; el acento lo ponen tus fotos, lugar por lugar
+  carbon: {
+    dark: true,
+    bg: [7, 8, 11], text: [232, 226, 214], accent: [201, 169, 110], hot: [214, 122, 104],
+    ocean: ['#0f1722', '#04060a'], land: '#151d28',
+    coast: 'rgba(170,190,210,0.3)', border: 'rgba(170,190,210,0.1)', grat: 'rgba(150,170,200,0.05)',
+    dots: '#52647a', atmo: [86, 112, 148], limb: [1, 2, 4, 0.72], stars: true,
+    cardFrame: '#e9e2d3', title: GROTESK,
+    tint: true, grain: 0.11, vignette: 0.42,
   },
 };
 

@@ -38,10 +38,11 @@ Paradas
   --max-stops <n>           tope de paradas con radio automático (24)
 
 Estilo
-  --theme <nombre>          noche (por defecto) · papel · terminal · atardecer
+  --theme <nombre>          noche (por defecto) · papel · terminal · atardecer · carbon
   --template <nombre>       clasico (huella + fotos) · postal (fotos grandes) · datos (sin fotos)
 
 Video
+  --pace <ritmo>            viaje · rapido · normal (por defecto) · lento. "viaje" fluye: paradas breves donde hubo poco, cámara siempre en movimiento
   --duration <seg>          duración total objetivo (auto)
   --fps <n>                 cuadros por segundo (30)
   --scale <f>               escala de render, 0.5 = borrador rápido (1)
@@ -66,7 +67,7 @@ const { values: args } = parseArgs({
   options: {
     year: { type: 'string' }, month: { type: 'string' }, week: { type: 'string' },
     from: { type: 'string' }, to: { type: 'string' },
-    city: { type: 'string' }, detail: { type: 'string' }, theme: { type: 'string' }, credit: { type: 'string' }, template: { type: 'string' },
+    city: { type: 'string' }, detail: { type: 'string' }, theme: { type: 'string' }, credit: { type: 'string' }, pace: { type: 'string' }, template: { type: 'string' },
     radius: { type: 'string' }, 'min-photos': { type: 'string' }, 'max-stops': { type: 'string' },
     duration: { type: 'string' }, fps: { type: 'string' }, scale: { type: 'string' }, jobs: { type: 'string' },
     'no-photos': { type: 'boolean' }, 'no-wrapped': { type: 'boolean' }, demo: { type: 'boolean' }, me: { type: 'string' }, title: { type: 'string' }, lang: { type: 'string' },
@@ -163,6 +164,7 @@ async function main() {
       for (const p of s.photos) {
         const n = p.faces || 0;
         if (rule.avoidPairs && n === 2) { p.skipCard = true; pairs++; }
+        if (rule.avoidPortraits && p.me) p.skipCard = true;
         if (rule.preferGroups && n >= 3 && p.me) { p.cardBoost = 3; groups++; }
         if (rule.preferSolo && n === 1 && p.me) p.cardBoost = 3;
       }
@@ -202,6 +204,10 @@ async function main() {
   if (detail > 1) slug += `_d${detail}`;
   if ((args.theme || config.theme || 'noche') !== 'noche') slug += `_${args.theme || config.theme}`;
   if ((args.template || config.template || 'clasico') !== 'clasico') slug += `_${args.template || config.template}`;
+  const PACES = { viaje: 1, rapido: 0.65, normal: 1, lento: 1.35 };
+  const paceName = args.pace || config.pace || 'normal';
+  if (!(paceName in PACES)) throw new Error(`Ritmo "${paceName}" no existe. Disponibles: ${Object.keys(PACES).join(', ')}`);
+  if (paceName !== 'normal') slug += `_${paceName}`;
   const base = path.join(outDir, `wrapped_${slug}`);
   fs.writeFileSync(
     `${base}.json`,
@@ -233,6 +239,8 @@ async function main() {
     showPhotos: !args['no-photos'],
     wrapped: !(args['no-wrapped'] || config.wrapped === false),
     maxDuration: [80, 105, 150][detail - 1],
+    pace: PACES[paceName], flow: paceName === 'viaje',
+    coverExclude: config.coverExclude || [], cardExclude: config.cardExclude || [], cardSwap: config.cardSwap || {},
     credit: args.credit ?? config.credit ?? DEFAULT_CREDIT,
     duration: num(args.duration) ?? config.duration,
     scale,
@@ -252,6 +260,13 @@ async function main() {
     console.log(`  ✓ póster → ${base}_poster.png\n`);
   };
 
+  const writePicks = ({ cover, cards }) => {
+    // el mosaico de portada, foto por foto: sirve para vetar alguna con "coverExclude" en la configuración
+    fs.writeFileSync(`${base}_cover.json`, JSON.stringify(cover.map((uuid, i) => ({ fila: Math.floor(i / 3), columna: i % 3, uuid })), null, 2));
+    // y las fotos de cada parada, para "cardExclude" y "cardSwap"
+    fs.writeFileSync(`${base}_cards.json`, JSON.stringify(cards, null, 2));
+  };
+
   // Video con varios hilos: cada hilo arma su copia de la escena, así que aquí no se construye.
   if (args.frame == null && !args.stills && jobs > 1) {
     const spec = {
@@ -259,11 +274,12 @@ async function main() {
       theme: args.theme || config.theme || 'noche', themes: config.themes,
       template: args.template || config.template || 'clasico', templates: config.templates,
     };
-    report(await encodeVideoParallel(spec, { out, fps, jobs, onFrame }), `, ${jobs} hilos`);
+    report(await encodeVideoParallel(spec, { out, fps, jobs, onFrame, onReady: writePicks }), `, ${jobs} hilos`);
     return;
   }
 
   const scene = await createScene({ ...sceneOptions, theme, template });
+  writePicks(scene);
   const { canvas, duration, W, H } = scene;
 
   if (args.frame != null) {
@@ -289,6 +305,7 @@ async function main() {
         shot(sg.type === 'outro' ? sg.t1 - 0.05 : sg.t0 + (sg.t1 - sg.t0) * (sg.type === 'hop' ? 0.5 : 0.8), `${id}_${sg.type}.png`);
       }
     });
+    if (scene.posterTime < duration - 0.1) shot(duration - 0.05, 'zz_creditos.png');
     console.log(`  ${count} cuadros → ${dir}\n`);
     return;
   }

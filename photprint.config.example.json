@@ -3,6 +3,7 @@
   "theme": "noche",
   "template": "clasico",
   "detail": 1,
+  "pace": "normal",
   "rename": {
     "Lisbon": "Lisboa",
     "London": "Londres",
